@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.21.0] - 2026-12-01
+
+### Changed
+- **Simplified Recipe Suggestion & Product Existence UI Labels (`src/components/BarcodeScannerView.tsx`):** Updated the recipe generation trigger button text from `"Send scanned_barcodes.json & Suggest Recipe"` to `"Suggest Recipes"`. Simplified saved product existence badge labels from `"IN EXISTENCE (TRUE)"` / `"NO EXISTENCE (FALSE)"` to `"IN EXISTENCE"` / `"NO EXISTENCE"` and toggle buttons from `"Mark In Existence (True)"` / `"Mark No Existence (False)"` to `"Mark In Existence"` / `"Mark No Existence"`.
+
 ## [0.20.0] - 2026-12-01
 
 ### Changed

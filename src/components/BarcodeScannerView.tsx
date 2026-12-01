@@ -118,6 +118,9 @@ export function BarcodeScannerView({
     ((scannedResult.status === 'new' && !scannedResult.frontPhotoUri) ||
       isRetakingPhoto);
 
+  const isCameraActive =
+    (isScanning && !scannedResult) || isAwaitingFrontPhoto;
+
   const scannedProductName =
     scannedResult?.product_name ?? scannedResult?.productInfo?.product_name;
   const scannedProductBrand =
@@ -128,9 +131,15 @@ export function BarcodeScannerView({
     scannedProductName || scannedProductBrand || scannedSearchResult
   );
 
-  const handleStartScanning = () => {
+  const handleStartScanning = async () => {
     setPhotoError(null);
     setIsRetakingPhoto(false);
+    if (!permission?.granted) {
+      const result = await requestPermission();
+      if (!result.granted) {
+        return;
+      }
+    }
     startScanning();
   };
 
@@ -506,8 +515,8 @@ export function BarcodeScannerView({
                   ]}
                 >
                   {inExistence
-                    ? 'IN EXISTENCE (TRUE)'
-                    : 'NO EXISTENCE (FALSE)'}
+                    ? 'IN EXISTENCE'
+                    : 'NO EXISTENCE'}
                 </Text>
               </View>
             </View>
@@ -549,8 +558,8 @@ export function BarcodeScannerView({
                 ]}
               >
                 {inExistence
-                  ? 'Mark No Existence (False)'
-                  : 'Mark In Existence (True)'}
+                  ? 'Mark No Existence'
+                  : 'Mark In Existence'}
               </Text>
             </TouchableOpacity>
 
@@ -657,7 +666,7 @@ export function BarcodeScannerView({
     );
   };
 
-  if (!permission) {
+  if (isCameraActive && !permission) {
     return (
       <View style={styles.centeredContainer}>
         <Text style={styles.infoText}>Checking camera permissions...</Text>
@@ -665,7 +674,7 @@ export function BarcodeScannerView({
     );
   }
 
-  if (!permission.granted) {
+  if (isCameraActive && !permission?.granted) {
     return (
       <SafeAreaView style={styles.centeredContainer}>
         <View style={styles.permissionCard}>
@@ -680,6 +689,13 @@ export function BarcodeScannerView({
           >
             <Text style={styles.primaryButtonText}>Grant Camera Permission</Text>
           </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.secondaryButton, { marginTop: 10 }]}
+            onPress={handleBackToHome}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.secondaryButtonText}>Back</Text>
+          </TouchableOpacity>
         </View>
       </SafeAreaView>
     );
@@ -687,18 +703,20 @@ export function BarcodeScannerView({
 
   return (
     <View style={styles.container}>
-      <CameraView
-        ref={cameraRef}
-        style={styles.camera}
-        facing="back"
-        autofocus="on"
-        onBarcodeScanned={
-          isScanning && !scannedResult ? handleBarcodeScanned : undefined
-        }
-        barcodeScannerSettings={{
-          barcodeTypes,
-        }}
-      />
+      {isCameraActive && (
+        <CameraView
+          ref={cameraRef}
+          style={styles.camera}
+          facing="back"
+          autofocus="on"
+          onBarcodeScanned={
+            isScanning && !scannedResult ? handleBarcodeScanned : undefined
+          }
+          barcodeScannerSettings={{
+            barcodeTypes,
+          }}
+        />
+      )}
 
       <SafeAreaView style={styles.overlay} pointerEvents="box-none">
         <View style={styles.header}>
@@ -718,18 +736,14 @@ export function BarcodeScannerView({
           </Text>
         </View>
 
-        {(!scannedResult || isAwaitingFrontPhoto) && (
+        {isCameraActive && (
           <View style={styles.reticleContainer} pointerEvents="none">
             <View
               style={[
                 styles.reticle,
                 isAwaitingFrontPhoto ? styles.reticlePhotoFrame : null,
-                !isScanning && !scannedResult ? styles.reticleIdle : null,
                 isScanning && verifyingProgress > 0 && !scannedResult
                   ? styles.reticleVerifying
-                  : null,
-                scannedResult && !isAwaitingFrontPhoto
-                  ? styles.reticleActive
                   : null,
               ]}
             />
@@ -1174,8 +1188,7 @@ export function BarcodeScannerView({
                   </View>
                 ) : (
                   <Text style={styles.sendBarcodesButtonText}>
-                    Send {SCANNED_CODES_FILENAME} & Suggest Recipe (
-                    {storedBarcodes.length})
+                    Suggest Recipes ({storedBarcodes.length})
                   </Text>
                 )}
               </TouchableOpacity>
@@ -1248,8 +1261,7 @@ export function BarcodeScannerView({
                   </View>
                 ) : (
                   <Text style={styles.sendBarcodesButtonText}>
-                    Send {SCANNED_CODES_FILENAME} & Suggest Recipe (
-                    {storedBarcodes.length})
+                    Suggest Recipes ({storedBarcodes.length})
                   </Text>
                 )}
               </TouchableOpacity>
