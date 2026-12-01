@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.17.0] - 2026-12-01
+
+### Changed
+- **Concise Culinary Product Web Search Query (`server/app/agents/nodes.py`):** Updated `build_product_search_query` so grounded web search descriptions strictly include only **Canonical & Synonym Tags** and **Role in Recipes**, omitting extraneous product and nutritional details.
+
 ## [0.16.0] - 2026-11-24
 
 ### Added

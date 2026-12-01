@@ -126,13 +126,15 @@ def ensure_food_search_context(query: str) -> str:
 
 
 def build_product_search_query(product_name: str, brand: str) -> str:
-    """Build a food-biased search prompt using product_name and brand to extract contents and culinary details."""
+    """Build a food-biased search prompt using product_name and brand to extract Canonical & Synonym Tags and Role in Recipes."""
     return (
         f"Search for the food, grocery, or pantry product '{brand} {product_name}' "
         f"(Brand: {brand}, Product Name: {product_name}) in the food and culinary category. "
         f"{FOOD_SEARCH_CONTEXT_INSTRUCTION} "
-        "Provide a concise summary of the food product details, including its food category/description, "
-        "ingredients/nutritional contents, flavor profile, and common culinary or cooking usage."
+        "Provide a concise description containing ONLY:\n"
+        "1. Canonical & Synonym Tags\n"
+        "2. Role in Recipes\n"
+        "No more information is needed for the item description."
     )
 
 
