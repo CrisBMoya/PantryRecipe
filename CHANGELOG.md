@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.20.0] - 2026-12-01
+
+### Changed
+- **3 Generic-Ingredient Recipe Generation (`server/app/agents/state.py`, `server/app/agents/nodes.py`, `server/app/agents/graph.py`, `server/main.py`):** Added `RecipeSuggestionsOutput` and `recipe_suggestions: list[str]` to `RecipeAgentState` and `ScannedBarcodesSyncResponse`. Updated `RECIPE_SYSTEM_PROMPT`, `format_pantry_items_prompt`, and `suggest_recipe_node` (`llm.with_structured_output(RecipeSuggestionsOutput)`) to generate 3 distinct recipes using strictly generic culinary ingredient names and standard measurements—never mentioning brand names or retail product packaging formats.
+- **Horizontal Swipeable 3-Recipe Pager in App (`src/components/BarcodeScannerView.tsx`, `src/hooks/useBarcodeScanner.ts`, `src/utils/productApi.ts`, `src/types/barcode.ts`):** Updated `ScannedBarcodesSyncResponse`, `sendScannedBarcodesToServer`, and `useBarcodeScanner` (`recipeSuggestions`) to handle multiple recipe suggestions. Replaced the single-recipe views in both the main screen preview card and the **Suggested Cooking Recipes** modal with a horizontal paginated `FlatList` (`pagingEnabled`) and page tabs/dots so users can swipe left or right between the 3 recipes.
+
 ## [0.19.0] - 2026-12-01
 
 ### Fixed

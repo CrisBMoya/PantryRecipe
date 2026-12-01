@@ -213,17 +213,19 @@ async def receive_scanned_barcodes(
             normalized.description,
         )
 
-    recipe_suggestion = await arun_recipe_agent(
+    recipe_suggestions = await arun_recipe_agent(
         normalized_items,
         user_instructions=user_instructions,
     )
+    primary_recipe = recipe_suggestions[0] if recipe_suggestions else None
 
     return ScannedBarcodesSyncResponse(
         status="ok",
         received_count=len(normalized_items),
         items=normalized_items,
         user_instructions=user_instructions,
-        recipe_suggestion=recipe_suggestion,
+        recipe_suggestion=primary_recipe,
+        recipe_suggestions=recipe_suggestions,
     )
 
 

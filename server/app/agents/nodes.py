@@ -13,6 +13,7 @@ from app.agents.state import (
     ProductExtraction,
     ProductInfo,
     RecipeAgentState,
+    RecipeSuggestionsOutput,
     ScannedBarcodeItem,
 )
 from app.config import get_genai_client, get_llm
@@ -206,13 +207,21 @@ RECIPE_SYSTEM_PROMPT = (
     "You receive a list of pantry products scanned by the user, including their "
     "product titles, brands, and web search details (ingredients, contents, and usage). "
     "If the user provides specific instructions or preferences (for example, 'give me a sweet recipe' "
-    "or 'avoid spicy sauces'), you MUST strictly honor those instructions when creating the recipe. "
-    "Suggest a practical, delicious cooking recipe that makes primary use of these "
-    "available items. Format the response clearly with:\n"
+    "or 'avoid spicy sauces'), you MUST strictly honor those instructions when creating the recipes. "
+    "Suggest 3 distinct, practical, and delicious cooking recipes that make primary use of these "
+    "available items.\n\n"
+    "CRITICAL INGREDIENT NAMING RULE:\n"
+    "- In every part of the recipes (title, description, ingredients list, and step-by-step instructions), "
+    "DO NOT mention any brand names, manufacturer names, or product packaging/commercial formats "
+    "(e.g., do NOT say 'Barilla spaghetti box', 'Heinz ketchup bottle', '16 oz jar of Prego marinara sauce', "
+    "'canned', 'boxed', 'bottled', 'packet', or 'bag of Domino sugar').\n"
+    "- Refer ONLY to the generic culinary ingredient name and standard cooking quantity "
+    "(e.g., '200 g spaghetti', '2 tbsp tomato ketchup', '1 cup marinara sauce', '1/2 cup granulated white sugar').\n\n"
+    "Format each of the 3 recipes clearly in Markdown with:\n"
     "1. Recipe Title & Brief Description\n"
     "2. Prep/Cook Time & Servings\n"
-    "3. Ingredients (highlighting the user's scanned pantry items and listing any basic kitchen staples needed)\n"
-    "4. Step-by-Step Cooking Instructions"
+    "3. Ingredients (using ONLY generic ingredient names and standard culinary measurements)\n"
+    "4. Step-by-Step Cooking Instructions (using ONLY generic ingredient names)"
 )
 
 
@@ -246,11 +255,14 @@ def format_pantry_items_prompt(
             f"\nSpecific User Instructions / Preferences:\n{cleaned_instructions}"
         )
         lines.append(
-            "\nBased on these pantry products and strictly following the user's specific instructions above, please suggest a complete cooking recipe."
+            "\nBased on these pantry products and strictly following the user's specific instructions above, "
+            "please suggest 3 distinct complete cooking recipes. "
+            "Remember: NEVER mention brand names or product packaging formats anywhere in the recipes—use ONLY the generic ingredient names."
         )
     else:
         lines.append(
-            "\nBased on these pantry products, please suggest a complete cooking recipe."
+            "\nBased on these pantry products, please suggest 3 distinct complete cooking recipes. "
+            "Remember: NEVER mention brand names or product packaging formats anywhere in the recipes—use ONLY the generic ingredient names."
         )
     return "\n".join(lines)
 
@@ -270,7 +282,7 @@ def prepare_pantry_context_node(state: RecipeAgentState) -> dict:
 
 
 def suggest_recipe_node(state: RecipeAgentState) -> dict:
-    """Invoke the Gemini LLM to generate a cooking recipe based on the scanned pantry items and optional user instructions."""
+    """Invoke the Gemini LLM to generate 3 distinct cooking recipes based on the scanned pantry items and optional user instructions."""
     items = list(state.get("items") or [])
     user_instructions = state.get("user_instructions")
     if not items:
@@ -280,10 +292,12 @@ def suggest_recipe_node(state: RecipeAgentState) -> dict:
         )
         return {
             "recipe_suggestion": fallback,
+            "recipe_suggestions": [fallback],
             "messages": [AIMessage(content=fallback)],
         }
 
     llm = get_llm(temperature=0.4)
+    structured_llm = llm.with_structured_output(RecipeSuggestionsOutput)
     state_messages = list(state.get("messages") or [])
     if not state_messages:
         pantry_summary = state.get("pantry_summary") or format_pantry_items_prompt(
@@ -293,24 +307,36 @@ def suggest_recipe_node(state: RecipeAgentState) -> dict:
         state_messages = [HumanMessage(content=pantry_summary)]
 
     messages = [SystemMessage(content=RECIPE_SYSTEM_PROMPT), *state_messages]
-    response = llm.invoke(messages)
+    structured_response: RecipeSuggestionsOutput = structured_llm.invoke(messages)
 
-    content = response.content
-    if isinstance(content, str):
-        recipe_text = content.strip()
-    else:
-        recipe_text = str(content).strip()
+    recipes = [
+        recipe.strip()
+        for recipe in (structured_response.recipes or [])
+        if isinstance(recipe, str) and recipe.strip()
+    ]
+
+    if not recipes:
+        fallback = "Unable to generate recipe suggestions at this time."
+        recipes = [fallback]
+
+    primary_recipe = recipes[0]
+    combined_log = "\n\n---\n\n".join(
+        f"[Recipe {idx}/{len(recipes)}]\n{recipe}"
+        for idx, recipe in enumerate(recipes, start=1)
+    )
 
     logger.info(
-        "[RecipeAgent] Generated recipe suggestion for %d pantry items (user_instructions=%r):\n%s",
+        "[RecipeAgent] Generated %d recipe suggestions for %d pantry items (user_instructions=%r):\n%s",
+        len(recipes),
         len(items),
         user_instructions,
-        recipe_text,
+        combined_log,
     )
 
     return {
-        "recipe_suggestion": recipe_text,
-        "messages": [AIMessage(content=recipe_text)],
+        "recipe_suggestion": primary_recipe,
+        "recipe_suggestions": recipes,
+        "messages": [AIMessage(content=combined_log)],
     }
 
 

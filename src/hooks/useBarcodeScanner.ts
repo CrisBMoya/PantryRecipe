@@ -46,6 +46,7 @@ export interface UseBarcodeScannerReturn {
   sendBarcodesError: string | null;
   sendBarcodesSuccessMessage: string | null;
   recipeSuggestion: string | null;
+  recipeSuggestions: string[];
   storedBarcodes: StoredBarcodeEntry[];
   handleBarcodeScanned: (result: BarcodeScanningResult) => void;
   startScanning: () => void;
@@ -94,6 +95,7 @@ export function useBarcodeScanner(
   const [sendBarcodesSuccessMessage, setSendBarcodesSuccessMessage] =
     useState<string | null>(null);
   const [recipeSuggestion, setRecipeSuggestion] = useState<string | null>(null);
+  const [recipeSuggestions, setRecipeSuggestions] = useState<string[]>([]);
   const [storedBarcodes, setStoredBarcodes] = useState<StoredBarcodeEntry[]>(
     () => loadStoredBarcodes()
   );
@@ -324,12 +326,22 @@ export function useBarcodeScanner(
         setSendBarcodesSuccessMessage(message);
         console.log(`[BarcodeScanner] ${message}`);
 
-        if (response.recipe_suggestion) {
-          setRecipeSuggestion(response.recipe_suggestion);
+        const suggestionsList =
+          Array.isArray(response.recipe_suggestions) &&
+          response.recipe_suggestions.length > 0
+            ? response.recipe_suggestions
+            : response.recipe_suggestion
+              ? [response.recipe_suggestion]
+              : [];
+
+        if (suggestionsList.length > 0) {
+          setRecipeSuggestions(suggestionsList);
+          setRecipeSuggestion(suggestionsList[0]);
           console.log(
-            `[BarcodeScanner] Suggested Cooking Recipe:\n${response.recipe_suggestion}`
+            `[BarcodeScanner] Suggested Cooking Recipes (${suggestionsList.length}):\n${suggestionsList.join('\n\n---\n\n')}`
           );
         } else {
+          setRecipeSuggestions([]);
           setRecipeSuggestion(null);
         }
 
@@ -351,6 +363,7 @@ export function useBarcodeScanner(
 
   const clearRecipeSuggestion = useCallback(() => {
     setRecipeSuggestion(null);
+    setRecipeSuggestions([]);
   }, []);
 
   const handleBarcodeScanned = useCallback(
@@ -434,6 +447,7 @@ export function useBarcodeScanner(
     sendBarcodesError,
     sendBarcodesSuccessMessage,
     recipeSuggestion,
+    recipeSuggestions,
     storedBarcodes,
     handleBarcodeScanned,
     startScanning,

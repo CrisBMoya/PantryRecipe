@@ -14,6 +14,9 @@ import {
   TextInput,
   KeyboardAvoidingView,
   Platform,
+  useWindowDimensions,
+  NativeSyntheticEvent,
+  NativeScrollEvent,
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import {
@@ -68,6 +71,11 @@ export function BarcodeScannerView({
   >(null);
   const [selectedBarcodeIds, setSelectedBarcodeIds] = useState<string[]>([]);
   const [lastSentCount, setLastSentCount] = useState<number | null>(null);
+  const [activeRecipeIndex, setActiveRecipeIndex] = useState<number>(0);
+  const [previewCardWidth, setPreviewCardWidth] = useState<number>(0);
+  const { width: windowWidth } = useWindowDimensions();
+  const modalRecipeListRef = useRef<FlatList<string>>(null);
+  const previewRecipeListRef = useRef<FlatList<string>>(null);
 
   const {
     isScanning,
@@ -80,6 +88,7 @@ export function BarcodeScannerView({
     sendBarcodesError,
     sendBarcodesSuccessMessage,
     recipeSuggestion,
+    recipeSuggestions,
     storedBarcodes,
     handleBarcodeScanned,
     startScanning,
@@ -92,6 +101,13 @@ export function BarcodeScannerView({
     setBarcodeExistence,
     createManualProduct,
   } = useBarcodeScanner(config, onScanned);
+
+  const displayedRecipes =
+    recipeSuggestions.length > 0
+      ? recipeSuggestions
+      : recipeSuggestion
+        ? [recipeSuggestion]
+        : [];
 
   const barcodeTypes = (
     config?.barcodeTypes ?? SUPPORTED_BARCODE_TYPES
@@ -311,9 +327,72 @@ export function BarcodeScannerView({
       setLastSentInstructions(
         response.user_instructions ?? normalizedInstructions
       );
+      setActiveRecipeIndex(0);
     }
-    if (response?.recipe_suggestion) {
+    if (
+      (response?.recipe_suggestions &&
+        response.recipe_suggestions.length > 0) ||
+      response?.recipe_suggestion
+    ) {
       setIsRecipeModalVisible(true);
+    }
+  };
+
+  const handleGoToRecipeIndex = (targetIndex: number) => {
+    if (targetIndex < 0 || targetIndex >= displayedRecipes.length) {
+      return;
+    }
+    setActiveRecipeIndex(targetIndex);
+    modalRecipeListRef.current?.scrollToIndex({
+      index: targetIndex,
+      animated: true,
+    });
+    if (previewCardWidth > 0) {
+      previewRecipeListRef.current?.scrollToIndex({
+        index: targetIndex,
+        animated: true,
+      });
+    }
+  };
+
+  const handleModalRecipeScrollEnd = (
+    event: NativeSyntheticEvent<NativeScrollEvent>
+  ) => {
+    const layoutWidth = event.nativeEvent.layoutMeasurement.width || windowWidth;
+    if (layoutWidth <= 0) return;
+    const nextIndex = Math.round(
+      event.nativeEvent.contentOffset.x / layoutWidth
+    );
+    const clampedIndex = Math.max(
+      0,
+      Math.min(displayedRecipes.length - 1, nextIndex)
+    );
+    if (clampedIndex !== activeRecipeIndex) {
+      setActiveRecipeIndex(clampedIndex);
+      if (previewCardWidth > 0) {
+        previewRecipeListRef.current?.scrollToIndex({
+          index: clampedIndex,
+          animated: false,
+        });
+      }
+    }
+  };
+
+  const handlePreviewRecipeScrollEnd = (
+    event: NativeSyntheticEvent<NativeScrollEvent>
+  ) => {
+    const layoutWidth =
+      event.nativeEvent.layoutMeasurement.width || previewCardWidth;
+    if (layoutWidth <= 0) return;
+    const nextIndex = Math.round(
+      event.nativeEvent.contentOffset.x / layoutWidth
+    );
+    const clampedIndex = Math.max(
+      0,
+      Math.min(displayedRecipes.length - 1, nextIndex)
+    );
+    if (clampedIndex !== activeRecipeIndex) {
+      setActiveRecipeIndex(clampedIndex);
     }
   };
 
@@ -963,31 +1042,99 @@ export function BarcodeScannerView({
                 </View>
               )}
 
-              {recipeSuggestion && !isSendingBarcodes && (
-                <View style={styles.recipePreviewCard}>
+              {displayedRecipes.length > 0 && !isSendingBarcodes && (
+                <View
+                  style={styles.recipePreviewCard}
+                  onLayout={(event) => {
+                    const measuredWidth =
+                      event.nativeEvent.layout.width - 28;
+                    if (
+                      measuredWidth > 0 &&
+                      Math.abs(measuredWidth - previewCardWidth) > 1
+                    ) {
+                      setPreviewCardWidth(measuredWidth);
+                    }
+                  }}
+                >
                   <View style={styles.recipePreviewHeader}>
                     <Text style={styles.recipePreviewLabel}>
-                      SUGGESTED COOKING RECIPE
+                      SUGGESTED RECIPE {activeRecipeIndex + 1} OF{' '}
+                      {displayedRecipes.length} (SWIPE ◀ ▶)
                     </Text>
                     <TouchableOpacity
                       onPress={() => setIsRecipeModalVisible(true)}
                       activeOpacity={0.8}
                     >
                       <Text style={styles.recipeExpandLink}>
-                        View Full Recipe
+                        View All ({displayedRecipes.length})
                       </Text>
                     </TouchableOpacity>
                   </View>
-                  <ScrollView
-                    style={styles.recipePreviewScroll}
-                    nestedScrollEnabled={true}
-                  >
-                    <MarkdownText
-                      content={recipeSuggestion}
-                      variant="compact"
-                      selectable
+
+                  {previewCardWidth > 0 ? (
+                    <FlatList
+                      ref={previewRecipeListRef}
+                      data={displayedRecipes}
+                      keyExtractor={(_, idx) => `preview-recipe-${idx}`}
+                      horizontal
+                      pagingEnabled
+                      showsHorizontalScrollIndicator={false}
+                      onMomentumScrollEnd={handlePreviewRecipeScrollEnd}
+                      getItemLayout={(_, index) => ({
+                        length: previewCardWidth,
+                        offset: previewCardWidth * index,
+                        index,
+                      })}
+                      renderItem={({ item }) => (
+                        <ScrollView
+                          style={[
+                            styles.recipePreviewScroll,
+                            { width: previewCardWidth },
+                          ]}
+                          nestedScrollEnabled={true}
+                        >
+                          <MarkdownText
+                            content={item}
+                            variant="compact"
+                            selectable
+                          />
+                        </ScrollView>
+                      )}
                     />
-                  </ScrollView>
+                  ) : (
+                    <ScrollView
+                      style={styles.recipePreviewScroll}
+                      nestedScrollEnabled={true}
+                    >
+                      <MarkdownText
+                        content={displayedRecipes[activeRecipeIndex] ?? ''}
+                        variant="compact"
+                        selectable
+                      />
+                    </ScrollView>
+                  )}
+
+                  {displayedRecipes.length > 1 && (
+                    <View style={styles.recipeDotsRow}>
+                      {displayedRecipes.map((_, idx) => (
+                        <TouchableOpacity
+                          key={`preview-dot-${idx}`}
+                          onPress={() => handleGoToRecipeIndex(idx)}
+                          activeOpacity={0.8}
+                          style={styles.recipeDotHitbox}
+                        >
+                          <View
+                            style={[
+                              styles.recipeDot,
+                              idx === activeRecipeIndex
+                                ? styles.recipeDotActive
+                                : null,
+                            ]}
+                          />
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
                 </View>
               )}
 
@@ -1119,14 +1266,14 @@ export function BarcodeScannerView({
                 </Text>
               )}
 
-              {recipeSuggestion && !isSendingBarcodes && (
+              {displayedRecipes.length > 0 && !isSendingBarcodes && (
                 <TouchableOpacity
                   style={styles.viewRecipeBannerButton}
                   onPress={() => setIsRecipeModalVisible(true)}
                   activeOpacity={0.8}
                 >
                   <Text style={styles.viewRecipeBannerText}>
-                    View Suggested Cooking Recipe
+                    View Suggested Cooking Recipes ({displayedRecipes.length})
                   </Text>
                 </TouchableOpacity>
               )}
@@ -1351,13 +1498,12 @@ export function BarcodeScannerView({
           <SafeAreaView style={styles.modalContainer}>
             <View style={styles.modalHeader}>
               <View style={styles.modalHeaderTitles}>
-                <Text style={styles.modalTitle}>Suggested Cooking Recipe</Text>
+                <Text style={styles.modalTitle}>
+                  Suggested Cooking Recipes
+                </Text>
                 <Text style={styles.modalSubtitle}>
-                  Based on {lastSentCount ?? storedBarcodes.length}{' '}
-                  {(lastSentCount ?? storedBarcodes.length) === 1
-                    ? 'product'
-                    : 'products'}{' '}
-                  from {SCANNED_CODES_FILENAME}
+                  Recipe {activeRecipeIndex + 1} of{' '}
+                  {Math.max(1, displayedRecipes.length)} • Swipe left or right
                 </Text>
               </View>
               <TouchableOpacity
@@ -1369,29 +1515,107 @@ export function BarcodeScannerView({
               </TouchableOpacity>
             </View>
 
-            <ScrollView
-              contentContainerStyle={styles.recipeModalScrollContent}
-              showsVerticalScrollIndicator={true}
-            >
-              {lastSentInstructions ? (
-                <View style={styles.appliedInstructionsBanner}>
-                  <Text style={styles.appliedInstructionsLabel}>
-                    APPLIED INSTRUCTIONS
-                  </Text>
-                  <Text style={styles.appliedInstructionsText}>
-                    {lastSentInstructions}
-                  </Text>
+            {displayedRecipes.length > 1 && (
+              <View style={styles.recipePagerBar}>
+                <View style={styles.recipeTabsRow}>
+                  {displayedRecipes.map((_, idx) => {
+                    const isActive = idx === activeRecipeIndex;
+                    return (
+                      <TouchableOpacity
+                        key={`recipe-tab-${idx}`}
+                        style={[
+                          styles.recipeTabChip,
+                          isActive ? styles.recipeTabChipActive : null,
+                        ]}
+                        onPress={() => handleGoToRecipeIndex(idx)}
+                        activeOpacity={0.8}
+                      >
+                        <Text
+                          style={[
+                            styles.recipeTabChipText,
+                            isActive ? styles.recipeTabChipTextActive : null,
+                          ]}
+                        >
+                          Recipe {idx + 1}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
                 </View>
-              ) : null}
-              <View style={styles.recipeFullCard}>
-                <MarkdownText
-                  content={
-                    recipeSuggestion || 'No recipe suggestion available yet.'
-                  }
-                  selectable
-                />
+                <Text style={styles.recipeSwipeHintText}>
+                  ◀ Swipe left or right to switch recipes ▶
+                </Text>
               </View>
-            </ScrollView>
+            )}
+
+            {displayedRecipes.length > 0 ? (
+              <FlatList
+                ref={modalRecipeListRef}
+                data={displayedRecipes}
+                keyExtractor={(_, idx) => `modal-recipe-${idx}`}
+                horizontal
+                pagingEnabled
+                showsHorizontalScrollIndicator={false}
+                initialScrollIndex={
+                  activeRecipeIndex < displayedRecipes.length
+                    ? activeRecipeIndex
+                    : 0
+                }
+                getItemLayout={(_, index) => ({
+                  length: windowWidth,
+                  offset: windowWidth * index,
+                  index,
+                })}
+                onMomentumScrollEnd={handleModalRecipeScrollEnd}
+                renderItem={({ item, index }) => (
+                  <View style={{ width: windowWidth, flex: 1 }}>
+                    <ScrollView
+                      contentContainerStyle={styles.recipeModalScrollContent}
+                      showsVerticalScrollIndicator={true}
+                    >
+                      {lastSentInstructions ? (
+                        <View style={styles.appliedInstructionsBanner}>
+                          <Text style={styles.appliedInstructionsLabel}>
+                            APPLIED INSTRUCTIONS
+                          </Text>
+                          <Text style={styles.appliedInstructionsText}>
+                            {lastSentInstructions}
+                          </Text>
+                        </View>
+                      ) : null}
+                      <View style={styles.recipeFullCard}>
+                        <View style={styles.recipeCardBadgeRow}>
+                          <View style={styles.recipeIndexBadge}>
+                            <Text style={styles.recipeIndexBadgeText}>
+                              RECIPE {index + 1} OF {displayedRecipes.length}
+                            </Text>
+                          </View>
+                          <Text style={styles.recipeBasedOnCountText}>
+                            Based on {lastSentCount ?? storedBarcodes.length}{' '}
+                            {(lastSentCount ?? storedBarcodes.length) === 1
+                              ? 'product'
+                              : 'products'}
+                          </Text>
+                        </View>
+                        <MarkdownText content={item} selectable />
+                      </View>
+                    </ScrollView>
+                  </View>
+                )}
+              />
+            ) : (
+              <ScrollView
+                contentContainerStyle={styles.recipeModalScrollContent}
+                showsVerticalScrollIndicator={true}
+              >
+                <View style={styles.recipeFullCard}>
+                  <MarkdownText
+                    content="No recipe suggestion available yet."
+                    selectable
+                  />
+                </View>
+              </ScrollView>
+            )}
           </SafeAreaView>
         </View>
       </Modal>
@@ -2021,6 +2245,96 @@ const styles = StyleSheet.create({
     color: '#F8FAFC',
     fontSize: 15,
     lineHeight: 22,
+  },
+  recipePagerBar: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1E293B',
+    backgroundColor: '#0F172A',
+    gap: 6,
+  },
+  recipeTabsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  recipeTabChip: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: '#1E293B',
+    borderWidth: 1,
+    borderColor: '#334155',
+    alignItems: 'center',
+  },
+  recipeTabChipActive: {
+    backgroundColor: 'rgba(34, 197, 94, 0.18)',
+    borderColor: '#22C55E',
+  },
+  recipeTabChipText: {
+    color: '#94A3B8',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  recipeTabChipTextActive: {
+    color: '#4ADE80',
+  },
+  recipeSwipeHintText: {
+    color: '#64748B',
+    fontSize: 11,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  recipeCardBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#334155',
+  },
+  recipeIndexBadge: {
+    backgroundColor: 'rgba(34, 197, 94, 0.16)',
+    borderWidth: 1,
+    borderColor: '#22C55E',
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    borderRadius: 999,
+  },
+  recipeIndexBadgeText: {
+    color: '#4ADE80',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  recipeBasedOnCountText: {
+    color: '#94A3B8',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  recipeDotsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingTop: 4,
+  },
+  recipeDotHitbox: {
+    padding: 4,
+  },
+  recipeDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#334155',
+  },
+  recipeDotActive: {
+    width: 20,
+    backgroundColor: '#22C55E',
   },
   modalBackdrop: {
     flex: 1,

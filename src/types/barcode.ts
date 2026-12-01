@@ -52,6 +52,7 @@ export interface ScannedBarcodesSyncResponse {
   items: StoredBarcodeEntry[];
   user_instructions?: string | null;
   recipe_suggestion?: string;
+  recipe_suggestions?: string[];
 }
 
 export interface BarcodeScannerConfig {

@@ -200,11 +200,23 @@ export async function sendScannedBarcodesToServer(
   }
 
   const data = (await response.json()) as ScannedBarcodesSyncResponse;
-  const recipeSuggestion =
+  const rawRecipeSuggestions = Array.isArray(data?.recipe_suggestions)
+    ? data.recipe_suggestions
+        .filter((item): item is string => typeof item === 'string')
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0)
+    : [];
+  const primarySuggestion =
     typeof data?.recipe_suggestion === 'string' &&
     data.recipe_suggestion.trim()
       ? data.recipe_suggestion.trim()
-      : undefined;
+      : rawRecipeSuggestions[0];
+  const recipeSuggestions =
+    rawRecipeSuggestions.length > 0
+      ? rawRecipeSuggestions
+      : primarySuggestion
+        ? [primarySuggestion]
+        : [];
   const returnedInstructions =
     typeof data?.user_instructions === 'string' &&
     data.user_instructions.trim()
@@ -219,8 +231,11 @@ export async function sendScannedBarcodesToServer(
         : entries.length,
     items: Array.isArray(data?.items) ? data.items : entries,
     user_instructions: returnedInstructions,
-    ...(recipeSuggestion !== undefined
-      ? { recipe_suggestion: recipeSuggestion }
+    ...(primarySuggestion !== undefined
+      ? { recipe_suggestion: primarySuggestion }
+      : {}),
+    ...(recipeSuggestions.length > 0
+      ? { recipe_suggestions: recipeSuggestions }
       : {}),
   };
 }
