@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.19.0] - 2026-12-01
+
+### Fixed
+- **Recipe Suggestion Markdown Rendering (`src/components/MarkdownText.tsx`, `src/components/BarcodeScannerView.tsx`):** Added `MarkdownText` to parse and render Markdown headings, bold/italic/inline code formatting, bulleted and numbered lists, blockquotes, code blocks, and horizontal dividers using React Native `View` and `Text` primitives. Updated `BarcodeScannerView` to render `recipeSuggestion` with `MarkdownText` in both the inline preview card (`variant="compact"`) and the full **Suggested Cooking Recipe** modal.
+
 ## [0.18.0] - 2026-12-01
 
 ### Added

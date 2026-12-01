@@ -24,6 +24,7 @@ import {
 import { SUPPORTED_BARCODE_TYPES } from '../utils/barcodeValidator';
 import { SCANNED_CODES_FILENAME } from '../utils/barcodeStorage';
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner';
+import { MarkdownText } from './MarkdownText';
 
 export interface BarcodeScannerViewProps {
   /**
@@ -981,9 +982,11 @@ export function BarcodeScannerView({
                     style={styles.recipePreviewScroll}
                     nestedScrollEnabled={true}
                   >
-                    <Text style={styles.recipePreviewText} selectable>
-                      {recipeSuggestion}
-                    </Text>
+                    <MarkdownText
+                      content={recipeSuggestion}
+                      variant="compact"
+                      selectable
+                    />
                   </ScrollView>
                 </View>
               )}
@@ -1381,9 +1384,12 @@ export function BarcodeScannerView({
                 </View>
               ) : null}
               <View style={styles.recipeFullCard}>
-                <Text style={styles.recipeFullText} selectable>
-                  {recipeSuggestion || 'No recipe suggestion available yet.'}
-                </Text>
+                <MarkdownText
+                  content={
+                    recipeSuggestion || 'No recipe suggestion available yet.'
+                  }
+                  selectable
+                />
               </View>
             </ScrollView>
           </SafeAreaView>
