@@ -147,13 +147,19 @@ export async function uploadProductPhotoBinary(
 
 /**
  * Sends the entire contents of `scanned_barcodes.json` (barcodes, product titles,
- * brands, and web search results) to `POST /products/scanned-barcodes` on the server.
+ * brands, and web search results) along with optional user instructions
+ * to `POST /products/scanned-barcodes` on the server.
  */
 export async function sendScannedBarcodesToServer(
   entriesOverride?: StoredBarcodeEntry[],
-  serverBaseUrl?: string
+  serverBaseUrl?: string,
+  userInstructions?: string | null
 ): Promise<ScannedBarcodesSyncResponse> {
   const entries = entriesOverride ?? loadStoredBarcodes();
+  const normalizedInstructions =
+    typeof userInstructions === 'string' && userInstructions.trim().length > 0
+      ? userInstructions.trim()
+      : null;
   const baseUrl = resolveServerBaseUrl(serverBaseUrl);
   const endpoint = `${baseUrl}${SCANNED_BARCODES_PATH}`;
   const parsedUrl = new URL(baseUrl);
@@ -162,7 +168,7 @@ export async function sendScannedBarcodesToServer(
     (parsedUrl.protocol === 'https:' ? '443' : String(DEFAULT_SERVER_PORT));
 
   console.log(
-    `[ProductAPI] Sending scanned_barcodes.json (${entries.length} items) -> Server: ${baseUrl} (Port: ${port}) | Endpoint: ${endpoint}`
+    `[ProductAPI] Sending scanned_barcodes.json (${entries.length} items, user_instructions=${JSON.stringify(normalizedInstructions)}) -> Server: ${baseUrl} (Port: ${port}) | Endpoint: ${endpoint}`
   );
 
   const response = await fetch(endpoint, {
@@ -171,7 +177,10 @@ export async function sendScannedBarcodesToServer(
       'Content-Type': 'application/json',
       Accept: 'application/json',
     },
-    body: JSON.stringify(entries),
+    body: JSON.stringify({
+      items: entries,
+      user_instructions: normalizedInstructions,
+    }),
   });
 
   if (!response.ok) {
@@ -196,6 +205,11 @@ export async function sendScannedBarcodesToServer(
     data.recipe_suggestion.trim()
       ? data.recipe_suggestion.trim()
       : undefined;
+  const returnedInstructions =
+    typeof data?.user_instructions === 'string' &&
+    data.user_instructions.trim()
+      ? data.user_instructions.trim()
+      : normalizedInstructions;
 
   return {
     status: data?.status ?? 'ok',
@@ -204,6 +218,7 @@ export async function sendScannedBarcodesToServer(
         ? data.received_count
         : entries.length,
     items: Array.isArray(data?.items) ? data.items : entries,
+    user_instructions: returnedInstructions,
     ...(recipeSuggestion !== undefined
       ? { recipe_suggestion: recipeSuggestion }
       : {}),

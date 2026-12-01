@@ -61,6 +61,10 @@ export function BarcodeScannerView({
   const [manualProductDescription, setManualProductDescription] =
     useState<string>('');
   const [manualFormError, setManualFormError] = useState<string | null>(null);
+  const [recipeInstructions, setRecipeInstructions] = useState<string>('');
+  const [lastSentInstructions, setLastSentInstructions] = useState<
+    string | null
+  >(null);
   const [selectedBarcodeIds, setSelectedBarcodeIds] = useState<string[]>([]);
   const [lastSentCount, setLastSentCount] = useState<number | null>(null);
 
@@ -295,9 +299,17 @@ export function BarcodeScannerView({
   const handleSendBarcodesForRecipe = async (
     selectedEntries?: StoredBarcodeEntry[]
   ) => {
-    const response = await sendStoredBarcodesToServer(selectedEntries);
+    const normalizedInstructions =
+      recipeInstructions.trim().length > 0 ? recipeInstructions.trim() : null;
+    const response = await sendStoredBarcodesToServer(
+      selectedEntries,
+      normalizedInstructions
+    );
     if (response) {
       setLastSentCount(response.received_count);
+      setLastSentInstructions(
+        response.user_instructions ?? normalizedInstructions
+      );
     }
     if (response?.recipe_suggestion) {
       setIsRecipeModalVisible(true);
@@ -1154,6 +1166,25 @@ export function BarcodeScannerView({
               selection of products for the recipe suggestion?
             </Text>
 
+            <View style={styles.recipeInstructionsFieldGroup}>
+              <Text style={styles.formFieldLabel}>
+                RECIPE INSTRUCTIONS FOR AGENT (OPTIONAL)
+              </Text>
+              <TextInput
+                style={[
+                  styles.formTextInput,
+                  styles.recipeInstructionsTextInput,
+                ]}
+                value={recipeInstructions}
+                onChangeText={setRecipeInstructions}
+                placeholder='e.g. "give me a sweet recipe" or "avoid spicy sauces"'
+                placeholderTextColor="#64748B"
+                multiline={true}
+                numberOfLines={2}
+                textAlignVertical="top"
+              />
+            </View>
+
             <View style={styles.dialogActions}>
               <TouchableOpacity
                 style={styles.sendBarcodesButton}
@@ -1251,6 +1282,25 @@ export function BarcodeScannerView({
                 </TouchableOpacity>
               </View>
 
+              <View style={styles.recipeInstructionsFieldGroupCompact}>
+                <Text style={styles.formFieldLabel}>
+                  RECIPE INSTRUCTIONS FOR AGENT (OPTIONAL)
+                </Text>
+                <TextInput
+                  style={[
+                    styles.formTextInput,
+                    styles.recipeInstructionsTextInput,
+                  ]}
+                  value={recipeInstructions}
+                  onChangeText={setRecipeInstructions}
+                  placeholder='e.g. "give me a sweet recipe" or "avoid spicy sauces"'
+                  placeholderTextColor="#64748B"
+                  multiline={true}
+                  numberOfLines={2}
+                  textAlignVertical="top"
+                />
+              </View>
+
               <TouchableOpacity
                 style={[
                   styles.sendBarcodesButton,
@@ -1320,6 +1370,16 @@ export function BarcodeScannerView({
               contentContainerStyle={styles.recipeModalScrollContent}
               showsVerticalScrollIndicator={true}
             >
+              {lastSentInstructions ? (
+                <View style={styles.appliedInstructionsBanner}>
+                  <Text style={styles.appliedInstructionsLabel}>
+                    APPLIED INSTRUCTIONS
+                  </Text>
+                  <Text style={styles.appliedInstructionsText}>
+                    {lastSentInstructions}
+                  </Text>
+                </View>
+              ) : null}
               <View style={styles.recipeFullCard}>
                 <Text style={styles.recipeFullText} selectable>
                   {recipeSuggestion || 'No recipe suggestion available yet.'}
@@ -2401,6 +2461,38 @@ const styles = StyleSheet.create({
   formTextAreaInput: {
     minHeight: 110,
     paddingTop: 12,
+  },
+  recipeInstructionsFieldGroup: {
+    gap: 6,
+    marginBottom: 16,
+  },
+  recipeInstructionsFieldGroupCompact: {
+    gap: 6,
+  },
+  recipeInstructionsTextInput: {
+    minHeight: 68,
+    paddingTop: 10,
+    fontSize: 14,
+  },
+  appliedInstructionsBanner: {
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    borderWidth: 1,
+    borderColor: '#38BDF8',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 12,
+    gap: 4,
+  },
+  appliedInstructionsLabel: {
+    color: '#38BDF8',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  appliedInstructionsText: {
+    color: '#E2E8F0',
+    fontSize: 13,
+    lineHeight: 18,
   },
   manualFormActions: {
     gap: 10,

@@ -19,6 +19,7 @@ from app.agents.state import (
     ProductInfo,
     RecipeAgentState,
     ScannedBarcodeItem,
+    ScannedBarcodesSyncRequest,
     ScannedBarcodesSyncResponse,
 )
 
@@ -27,6 +28,7 @@ __all__ = [
     "ProductInfo",
     "RecipeAgentState",
     "ScannedBarcodeItem",
+    "ScannedBarcodesSyncRequest",
     "ScannedBarcodesSyncResponse",
     "arun_product_image_agent",
     "arun_recipe_agent",

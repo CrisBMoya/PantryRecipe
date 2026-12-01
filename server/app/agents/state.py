@@ -127,6 +127,19 @@ class ScannedBarcodeItem(BaseModel):
         return None
 
 
+class ScannedBarcodesSyncRequest(BaseModel):
+    """Request payload sent by the client to sync scanned barcodes and request a recipe suggestion."""
+
+    items: list[ScannedBarcodeItem] = Field(
+        default_factory=list,
+        description="Entries from scanned_barcodes.json.",
+    )
+    user_instructions: str | None = Field(
+        default=None,
+        description="Optional user instructions or preferences for the recipe suggestion (e.g., 'give me a sweet recipe', 'avoid spicy sauces').",
+    )
+
+
 class ScannedBarcodesSyncResponse(BaseModel):
     """Response returned by the server after receiving scanned_barcodes.json."""
 
@@ -137,6 +150,10 @@ class ScannedBarcodesSyncResponse(BaseModel):
     items: list[ScannedBarcodeItem] = Field(
         default_factory=list,
         description="Parsed items received from scanned_barcodes.json.",
+    )
+    user_instructions: str | None = Field(
+        default=None,
+        description="Optional user instructions applied to the recipe suggestion.",
     )
     recipe_suggestion: str | None = Field(
         default=None,
@@ -161,6 +178,7 @@ class RecipeAgentState(TypedDict, total=False):
 
     messages: Annotated[list[AnyMessage], add_messages]
     items: list[ScannedBarcodeItem]
+    user_instructions: str | None
     pantry_summary: str
     recipe_suggestion: str
 

@@ -205,6 +205,8 @@ RECIPE_SYSTEM_PROMPT = (
     "You are an expert culinary chef assistant for PantryRecipe. "
     "You receive a list of pantry products scanned by the user, including their "
     "product titles, brands, and web search details (ingredients, contents, and usage). "
+    "If the user provides specific instructions or preferences (for example, 'give me a sweet recipe' "
+    "or 'avoid spicy sauces'), you MUST strictly honor those instructions when creating the recipe. "
     "Suggest a practical, delicious cooking recipe that makes primary use of these "
     "available items. Format the response clearly with:\n"
     "1. Recipe Title & Brief Description\n"
@@ -214,8 +216,11 @@ RECIPE_SYSTEM_PROMPT = (
 )
 
 
-def format_pantry_items_prompt(items: list[ScannedBarcodeItem]) -> str:
-    """Format scanned barcode items into a structured prompt listing product titles, brands, and web results."""
+def format_pantry_items_prompt(
+    items: list[ScannedBarcodeItem],
+    user_instructions: str | None = None,
+) -> str:
+    """Format scanned barcode items and optional user instructions into a structured prompt."""
     if not items:
         return "No pantry items were provided."
 
@@ -235,16 +240,29 @@ def format_pantry_items_prompt(items: list[ScannedBarcodeItem]) -> str:
             f"- Product Details / Web Search Result: {search_result}"
         )
 
-    lines.append(
-        "\nBased on these pantry products, please suggest a complete cooking recipe."
-    )
+    cleaned_instructions = (user_instructions or "").strip()
+    if cleaned_instructions:
+        lines.append(
+            f"\nSpecific User Instructions / Preferences:\n{cleaned_instructions}"
+        )
+        lines.append(
+            "\nBased on these pantry products and strictly following the user's specific instructions above, please suggest a complete cooking recipe."
+        )
+    else:
+        lines.append(
+            "\nBased on these pantry products, please suggest a complete cooking recipe."
+        )
     return "\n".join(lines)
 
 
 def prepare_pantry_context_node(state: RecipeAgentState) -> dict:
-    """Build the formatted pantry summary prompt and initial HumanMessage from scanned items."""
+    """Build the formatted pantry summary prompt and initial HumanMessage from scanned items and optional user instructions."""
     items = list(state.get("items") or [])
-    pantry_summary = format_pantry_items_prompt(items)
+    user_instructions = state.get("user_instructions")
+    pantry_summary = format_pantry_items_prompt(
+        items,
+        user_instructions=user_instructions,
+    )
     return {
         "pantry_summary": pantry_summary,
         "messages": [HumanMessage(content=pantry_summary)],
@@ -252,8 +270,9 @@ def prepare_pantry_context_node(state: RecipeAgentState) -> dict:
 
 
 def suggest_recipe_node(state: RecipeAgentState) -> dict:
-    """Invoke the Gemini LLM to generate a cooking recipe based on the scanned pantry items."""
+    """Invoke the Gemini LLM to generate a cooking recipe based on the scanned pantry items and optional user instructions."""
     items = list(state.get("items") or [])
+    user_instructions = state.get("user_instructions")
     if not items:
         fallback = (
             "No products were found in scanned_barcodes.json. "
@@ -267,7 +286,10 @@ def suggest_recipe_node(state: RecipeAgentState) -> dict:
     llm = get_llm(temperature=0.4)
     state_messages = list(state.get("messages") or [])
     if not state_messages:
-        pantry_summary = state.get("pantry_summary") or format_pantry_items_prompt(items)
+        pantry_summary = state.get("pantry_summary") or format_pantry_items_prompt(
+            items,
+            user_instructions=user_instructions,
+        )
         state_messages = [HumanMessage(content=pantry_summary)]
 
     messages = [SystemMessage(content=RECIPE_SYSTEM_PROMPT), *state_messages]
@@ -280,8 +302,9 @@ def suggest_recipe_node(state: RecipeAgentState) -> dict:
         recipe_text = str(content).strip()
 
     logger.info(
-        "[RecipeAgent] Generated recipe suggestion for %d pantry items:\n%s",
+        "[RecipeAgent] Generated recipe suggestion for %d pantry items (user_instructions=%r):\n%s",
         len(items),
+        user_instructions,
         recipe_text,
     )
 

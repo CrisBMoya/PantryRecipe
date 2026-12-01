@@ -50,6 +50,7 @@ export interface ScannedBarcodesSyncResponse {
   status: string;
   received_count: number;
   items: StoredBarcodeEntry[];
+  user_instructions?: string | null;
   recipe_suggestion?: string;
 }
 

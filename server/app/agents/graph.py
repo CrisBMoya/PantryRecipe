@@ -90,16 +90,32 @@ def build_recipe_agent_graph() -> CompiledStateGraph:
     return workflow.compile()
 
 
-def run_recipe_agent(items: list[ScannedBarcodeItem]) -> str:
+def run_recipe_agent(
+    items: list[ScannedBarcodeItem],
+    user_instructions: str | None = None,
+) -> str:
     """Execute the recipe suggestion agent graph synchronously on a list of scanned items."""
     graph = build_recipe_agent_graph()
-    result = graph.invoke({"items": items})
+    result = graph.invoke(
+        {
+            "items": items,
+            "user_instructions": user_instructions,
+        }
+    )
     return result["recipe_suggestion"]
 
 
-async def arun_recipe_agent(items: list[ScannedBarcodeItem]) -> str:
+async def arun_recipe_agent(
+    items: list[ScannedBarcodeItem],
+    user_instructions: str | None = None,
+) -> str:
     """Asynchronously execute the recipe suggestion agent graph on a list of scanned items."""
     graph = build_recipe_agent_graph()
-    result = await graph.ainvoke({"items": items})
+    result = await graph.ainvoke(
+        {
+            "items": items,
+            "user_instructions": user_instructions,
+        }
+    )
     return result["recipe_suggestion"]
 

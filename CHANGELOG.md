@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.18.0] - 2026-12-01
+
+### Added
+- **Optional User Recipe Instructions (`src/components/BarcodeScannerView.tsx`, `src/hooks/useBarcodeScanner.ts`, `src/utils/productApi.ts`, `src/types/barcode.ts`, `server/main.py`, `server/app/agents/state.py`, `server/app/agents/nodes.py`, `server/app/agents/graph.py`):** Added an optional **Recipe Instructions for Agent** textbox in the **Send Options** dialog and **Select Products to Send** modal so users can provide custom instructions (e.g., `"give me a sweet recipe"` or `"avoid spicy sauces"`), which may be null when left blank. Updated `sendScannedBarcodesToServer`, `POST /products/scanned-barcodes` (`ScannedBarcodesSyncRequest`), and the recipe LangGraph workflow (`RecipeAgentState`, `format_pantry_items_prompt`, `prepare_pantry_context_node`, `suggest_recipe_node`) to forward and honor `user_instructions`.
+
 ## [0.17.0] - 2026-12-01
 
 ### Changed
