@@ -51,8 +51,26 @@ export interface ScannedBarcodesSyncResponse {
   received_count: number;
   items: StoredBarcodeEntry[];
   user_instructions?: string | null;
+  language?: string | null;
   recipe_suggestion?: string;
   recipe_suggestions?: string[];
+}
+
+export const SUPPORTED_RECIPE_LANGUAGES = [
+  'English',
+  'Spanish',
+  'French',
+  'German',
+  'Italian',
+  'Portuguese',
+  'Japanese',
+  'Chinese',
+] as const;
+
+export type RecipeLanguage = (typeof SUPPORTED_RECIPE_LANGUAGES)[number] | string;
+
+export interface AppSettings {
+  language: string;
 }
 
 export interface BarcodeScannerConfig {

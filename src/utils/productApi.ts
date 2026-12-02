@@ -6,7 +6,11 @@ import {
   ScannedBarcodesSyncResponse,
   StoredBarcodeEntry,
 } from '../types/barcode';
-import { loadStoredBarcodes } from './barcodeStorage';
+import {
+  DEFAULT_RECIPE_LANGUAGE,
+  loadAppSettings,
+  loadStoredBarcodes,
+} from './barcodeStorage';
 
 export const DEFAULT_SERVER_PORT = 8000;
 export const ANALYZE_BYTES_PATH = '/products/analyze-bytes';
@@ -147,19 +151,24 @@ export async function uploadProductPhotoBinary(
 
 /**
  * Sends the entire contents of `scanned_barcodes.json` (barcodes, product titles,
- * brands, and web search results) along with optional user instructions
+ * brands, and web search results) along with optional user instructions and language
  * to `POST /products/scanned-barcodes` on the server.
  */
 export async function sendScannedBarcodesToServer(
   entriesOverride?: StoredBarcodeEntry[],
   serverBaseUrl?: string,
-  userInstructions?: string | null
+  userInstructions?: string | null,
+  language?: string | null
 ): Promise<ScannedBarcodesSyncResponse> {
   const entries = entriesOverride ?? loadStoredBarcodes();
   const normalizedInstructions =
     typeof userInstructions === 'string' && userInstructions.trim().length > 0
       ? userInstructions.trim()
       : null;
+  const resolvedLanguage =
+    typeof language === 'string' && language.trim().length > 0
+      ? language.trim()
+      : loadAppSettings().language || DEFAULT_RECIPE_LANGUAGE;
   const baseUrl = resolveServerBaseUrl(serverBaseUrl);
   const endpoint = `${baseUrl}${SCANNED_BARCODES_PATH}`;
   const parsedUrl = new URL(baseUrl);
@@ -168,7 +177,7 @@ export async function sendScannedBarcodesToServer(
     (parsedUrl.protocol === 'https:' ? '443' : String(DEFAULT_SERVER_PORT));
 
   console.log(
-    `[ProductAPI] Sending scanned_barcodes.json (${entries.length} items, user_instructions=${JSON.stringify(normalizedInstructions)}) -> Server: ${baseUrl} (Port: ${port}) | Endpoint: ${endpoint}`
+    `[ProductAPI] Sending scanned_barcodes.json (${entries.length} items, user_instructions=${JSON.stringify(normalizedInstructions)}, language=${JSON.stringify(resolvedLanguage)}) -> Server: ${baseUrl} (Port: ${port}) | Endpoint: ${endpoint}`
   );
 
   const response = await fetch(endpoint, {
@@ -180,6 +189,7 @@ export async function sendScannedBarcodesToServer(
     body: JSON.stringify({
       items: entries,
       user_instructions: normalizedInstructions,
+      language: resolvedLanguage,
     }),
   });
 
@@ -222,6 +232,10 @@ export async function sendScannedBarcodesToServer(
     data.user_instructions.trim()
       ? data.user_instructions.trim()
       : normalizedInstructions;
+  const returnedLanguage =
+    typeof data?.language === 'string' && data.language.trim()
+      ? data.language.trim()
+      : resolvedLanguage;
 
   return {
     status: data?.status ?? 'ok',
@@ -231,6 +245,7 @@ export async function sendScannedBarcodesToServer(
         : entries.length,
     items: Array.isArray(data?.items) ? data.items : entries,
     user_instructions: returnedInstructions,
+    language: returnedLanguage,
     ...(primarySuggestion !== undefined
       ? { recipe_suggestion: primarySuggestion }
       : {}),

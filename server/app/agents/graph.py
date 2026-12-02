@@ -93,6 +93,7 @@ def build_recipe_agent_graph() -> CompiledStateGraph:
 def run_recipe_agent(
     items: list[ScannedBarcodeItem],
     user_instructions: str | None = None,
+    language: str | None = None,
 ) -> list[str]:
     """Execute the recipe suggestion agent graph synchronously on a list of scanned items."""
     graph = build_recipe_agent_graph()
@@ -100,6 +101,7 @@ def run_recipe_agent(
         {
             "items": items,
             "user_instructions": user_instructions,
+            "language": language,
         }
     )
     recipes = result.get("recipe_suggestions") or []
@@ -111,6 +113,7 @@ def run_recipe_agent(
 async def arun_recipe_agent(
     items: list[ScannedBarcodeItem],
     user_instructions: str | None = None,
+    language: str | None = None,
 ) -> list[str]:
     """Asynchronously execute the recipe suggestion agent graph on a list of scanned items."""
     graph = build_recipe_agent_graph()
@@ -118,6 +121,7 @@ async def arun_recipe_agent(
         {
             "items": items,
             "user_instructions": user_instructions,
+            "language": language,
         }
     )
     recipes = result.get("recipe_suggestions") or []

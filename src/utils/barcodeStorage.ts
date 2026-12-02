@@ -1,6 +1,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import {
+  AppSettings,
   BarcodeOriginStatus,
   ManualProductInput,
   ProductInfo,
@@ -9,12 +10,82 @@ import {
 } from '../types/barcode';
 
 export const SCANNED_CODES_FILENAME = 'scanned_barcodes.json';
+export const APP_SETTINGS_FILENAME = 'app_settings.json';
+export const DEFAULT_RECIPE_LANGUAGE = 'English';
 export const PRODUCT_PHOTOS_DIR_NAME = 'product_photos';
 export const THUMBNAIL_MAX_DIMENSION = 256;
 export const THUMBNAIL_COMPRESSION = 0.7;
 
 function getStorageFile(): File {
   return new File(Paths.document, SCANNED_CODES_FILENAME);
+}
+
+function getSettingsFile(): File {
+  return new File(Paths.document, APP_SETTINGS_FILENAME);
+}
+
+/**
+ * Loads persistent application settings (such as the target recipe language) from device storage.
+ * Defaults to `{ language: 'English' }` if not yet configured.
+ */
+export function loadAppSettings(): AppSettings {
+  try {
+    const file = getSettingsFile();
+    if (!file.exists) {
+      const defaults: AppSettings = { language: DEFAULT_RECIPE_LANGUAGE };
+      file.create({ intermediates: true, overwrite: true });
+      file.write(JSON.stringify(defaults, null, 2));
+      return defaults;
+    }
+
+    const rawContent = file.textSync().trim();
+    if (!rawContent) {
+      return { language: DEFAULT_RECIPE_LANGUAGE };
+    }
+
+    const parsed: unknown = JSON.parse(rawContent);
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      typeof (parsed as AppSettings).language === 'string' &&
+      (parsed as AppSettings).language.trim().length > 0
+    ) {
+      return {
+        language: (parsed as AppSettings).language.trim(),
+      };
+    }
+
+    return { language: DEFAULT_RECIPE_LANGUAGE };
+  } catch {
+    return { language: DEFAULT_RECIPE_LANGUAGE };
+  }
+}
+
+/**
+ * Persists application settings (such as the target recipe language) to device storage.
+ */
+export function saveAppSettings(settings: Partial<AppSettings>): AppSettings {
+  const current = loadAppSettings();
+  const nextLanguage =
+    typeof settings.language === 'string' && settings.language.trim().length > 0
+      ? settings.language.trim()
+      : current.language;
+  const updated: AppSettings = {
+    ...current,
+    language: nextLanguage,
+  };
+
+  try {
+    const file = getSettingsFile();
+    if (!file.exists) {
+      file.create({ intermediates: true, overwrite: true });
+    }
+    file.write(JSON.stringify(updated, null, 2));
+  } catch (error) {
+    console.warn('Failed to write app settings to local storage file:', error);
+  }
+
+  return updated;
 }
 
 function getPhotosDirectory(): Directory {

@@ -152,6 +152,10 @@ class ScannedBarcodesSyncRequest(BaseModel):
         default=None,
         description="Optional user instructions or preferences for the recipe suggestion (e.g., 'give me a sweet recipe', 'avoid spicy sauces').",
     )
+    language: str | None = Field(
+        default=None,
+        description="Optional language in which the final recipe suggestions should be written (e.g., 'English', 'Spanish').",
+    )
 
 
 class ScannedBarcodesSyncResponse(BaseModel):
@@ -168,6 +172,10 @@ class ScannedBarcodesSyncResponse(BaseModel):
     user_instructions: str | None = Field(
         default=None,
         description="Optional user instructions applied to the recipe suggestion.",
+    )
+    language: str | None = Field(
+        default=None,
+        description="Optional language applied to the final recipe suggestions.",
     )
     recipe_suggestion: str | None = Field(
         default=None,
@@ -197,6 +205,7 @@ class RecipeAgentState(TypedDict, total=False):
     messages: Annotated[list[AnyMessage], add_messages]
     items: list[ScannedBarcodeItem]
     user_instructions: str | None
+    language: str | None
     pantry_summary: str
     recipe_suggestion: str
     recipe_suggestions: list[str]

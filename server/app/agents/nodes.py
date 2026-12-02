@@ -228,8 +228,9 @@ RECIPE_SYSTEM_PROMPT = (
 def format_pantry_items_prompt(
     items: list[ScannedBarcodeItem],
     user_instructions: str | None = None,
+    language: str | None = None,
 ) -> str:
-    """Format scanned barcode items and optional user instructions into a structured prompt."""
+    """Format scanned barcode items, optional user instructions, and optional target language into a structured prompt."""
     if not items:
         return "No pantry items were provided."
 
@@ -264,16 +265,25 @@ def format_pantry_items_prompt(
             "\nBased on these pantry products, please suggest 3 distinct complete cooking recipes. "
             "Remember: NEVER mention brand names or product packaging formats anywhere in the recipes—use ONLY the generic ingredient names."
         )
+
+    cleaned_language = (language or "").strip()
+    if cleaned_language:
+        lines.append(
+            f"\nTranslate the final answer (all 3 recipes, including titles, section headers, ingredients, and instructions) to {cleaned_language}."
+        )
+
     return "\n".join(lines)
 
 
 def prepare_pantry_context_node(state: RecipeAgentState) -> dict:
-    """Build the formatted pantry summary prompt and initial HumanMessage from scanned items and optional user instructions."""
+    """Build the formatted pantry summary prompt and initial HumanMessage from scanned items, optional user instructions, and optional language."""
     items = list(state.get("items") or [])
     user_instructions = state.get("user_instructions")
+    language = state.get("language")
     pantry_summary = format_pantry_items_prompt(
         items,
         user_instructions=user_instructions,
+        language=language,
     )
     return {
         "pantry_summary": pantry_summary,
@@ -282,9 +292,10 @@ def prepare_pantry_context_node(state: RecipeAgentState) -> dict:
 
 
 def suggest_recipe_node(state: RecipeAgentState) -> dict:
-    """Invoke the Gemini LLM to generate 3 distinct cooking recipes based on the scanned pantry items and optional user instructions."""
+    """Invoke the Gemini LLM to generate 3 distinct cooking recipes based on the scanned pantry items, optional user instructions, and optional language."""
     items = list(state.get("items") or [])
     user_instructions = state.get("user_instructions")
+    language = state.get("language")
     if not items:
         fallback = (
             "No products were found in scanned_barcodes.json. "
@@ -303,10 +314,19 @@ def suggest_recipe_node(state: RecipeAgentState) -> dict:
         pantry_summary = state.get("pantry_summary") or format_pantry_items_prompt(
             items,
             user_instructions=user_instructions,
+            language=language,
         )
         state_messages = [HumanMessage(content=pantry_summary)]
 
-    messages = [SystemMessage(content=RECIPE_SYSTEM_PROMPT), *state_messages]
+    system_content = RECIPE_SYSTEM_PROMPT
+    cleaned_language = (language or "").strip()
+    if cleaned_language:
+        system_content = (
+            f"{RECIPE_SYSTEM_PROMPT}\n\n"
+            f"Translate the final answer to {cleaned_language}. All recipes must be written completely in {cleaned_language}."
+        )
+
+    messages = [SystemMessage(content=system_content), *state_messages]
     structured_response: RecipeSuggestionsOutput = structured_llm.invoke(messages)
 
     recipes = [
@@ -326,10 +346,11 @@ def suggest_recipe_node(state: RecipeAgentState) -> dict:
     )
 
     logger.info(
-        "[RecipeAgent] Generated %d recipe suggestions for %d pantry items (user_instructions=%r):\n%s",
+        "[RecipeAgent] Generated %d recipe suggestions for %d pantry items (user_instructions=%r, language=%r):\n%s",
         len(recipes),
         len(items),
         user_instructions,
+        language,
         combined_log,
     )
 

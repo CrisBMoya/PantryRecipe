@@ -23,9 +23,15 @@ import {
   BarcodeScannerConfig,
   ScannedBarcode,
   StoredBarcodeEntry,
+  SUPPORTED_RECIPE_LANGUAGES,
 } from '../types/barcode';
 import { SUPPORTED_BARCODE_TYPES } from '../utils/barcodeValidator';
-import { SCANNED_CODES_FILENAME } from '../utils/barcodeStorage';
+import {
+  DEFAULT_RECIPE_LANGUAGE,
+  loadAppSettings,
+  saveAppSettings,
+  SCANNED_CODES_FILENAME,
+} from '../utils/barcodeStorage';
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner';
 import { MarkdownText } from './MarkdownText';
 
@@ -60,6 +66,12 @@ export function BarcodeScannerView({
     useState<boolean>(false);
   const [isAddManualModalVisible, setIsAddManualModalVisible] =
     useState<boolean>(false);
+  const [isSettingsModalVisible, setIsSettingsModalVisible] =
+    useState<boolean>(false);
+  const [recipeLanguage, setRecipeLanguage] = useState<string>(
+    () => loadAppSettings().language || DEFAULT_RECIPE_LANGUAGE
+  );
+  const [customLanguageInput, setCustomLanguageInput] = useState<string>('');
   const [manualProductName, setManualProductName] = useState<string>('');
   const [manualProductBrand, setManualProductBrand] = useState<string>('');
   const [manualProductDescription, setManualProductDescription] =
@@ -69,6 +81,7 @@ export function BarcodeScannerView({
   const [lastSentInstructions, setLastSentInstructions] = useState<
     string | null
   >(null);
+  const [lastSentLanguage, setLastSentLanguage] = useState<string | null>(null);
   const [selectedBarcodeIds, setSelectedBarcodeIds] = useState<string[]>([]);
   const [lastSentCount, setLastSentCount] = useState<number | null>(null);
   const [activeRecipeIndex, setActiveRecipeIndex] = useState<number>(0);
@@ -153,6 +166,10 @@ export function BarcodeScannerView({
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
       () => {
+        if (isSettingsModalVisible) {
+          setIsSettingsModalVisible(false);
+          return true;
+        }
         if (isAddManualModalVisible) {
           setIsAddManualModalVisible(false);
           return true;
@@ -188,6 +205,7 @@ export function BarcodeScannerView({
     );
     return () => subscription.remove();
   }, [
+    isSettingsModalVisible,
     isAddManualModalVisible,
     isRecipeModalVisible,
     isSelectProductsModalVisible,
@@ -198,6 +216,35 @@ export function BarcodeScannerView({
     isScanning,
     resetScanner,
   ]);
+
+  const handleOpenSettingsModal = () => {
+    const latestSettings = loadAppSettings();
+    const currentLang = latestSettings.language || DEFAULT_RECIPE_LANGUAGE;
+    setRecipeLanguage(currentLang);
+    const isPreset = (SUPPORTED_RECIPE_LANGUAGES as readonly string[]).some(
+      (lang) => lang.toLowerCase() === currentLang.toLowerCase()
+    );
+    setCustomLanguageInput(isPreset ? '' : currentLang);
+    setIsSettingsModalVisible(true);
+  };
+
+  const handleSelectLanguage = (language: string) => {
+    const trimmed = language.trim();
+    if (!trimmed) {
+      return;
+    }
+    const updated = saveAppSettings({ language: trimmed });
+    setRecipeLanguage(updated.language);
+  };
+
+  const handleSaveCustomLanguage = () => {
+    const trimmed = customLanguageInput.trim();
+    if (!trimmed) {
+      return;
+    }
+    const updated = saveAppSettings({ language: trimmed });
+    setRecipeLanguage(updated.language);
+  };
 
   const handleOpenAddManualModal = () => {
     setManualProductName('');
@@ -327,15 +374,21 @@ export function BarcodeScannerView({
   ) => {
     const normalizedInstructions =
       recipeInstructions.trim().length > 0 ? recipeInstructions.trim() : null;
+    const activeLanguage =
+      recipeLanguage.trim() ||
+      loadAppSettings().language ||
+      DEFAULT_RECIPE_LANGUAGE;
     const response = await sendStoredBarcodesToServer(
       selectedEntries,
-      normalizedInstructions
+      normalizedInstructions,
+      activeLanguage
     );
     if (response) {
       setLastSentCount(response.received_count);
       setLastSentInstructions(
         response.user_instructions ?? normalizedInstructions
       );
+      setLastSentLanguage(response.language ?? activeLanguage);
       setActiveRecipeIndex(0);
     }
     if (
@@ -720,9 +773,21 @@ export function BarcodeScannerView({
 
       <SafeAreaView style={styles.overlay} pointerEvents="box-none">
         <View style={styles.header}>
-          <Text style={styles.headerTitle}>
-            {isAwaitingFrontPhoto ? 'Front Product Photo' : 'Barcode Scanner'}
-          </Text>
+          <View style={styles.headerTopRow}>
+            <View style={styles.headerSpacer} />
+            <Text style={styles.headerTitle}>
+              {isAwaitingFrontPhoto ? 'Front Product Photo' : 'Barcode Scanner'}
+            </Text>
+            <TouchableOpacity
+              style={styles.settingsGearButton}
+              onPress={handleOpenSettingsModal}
+              activeOpacity={0.75}
+              accessibilityLabel="Configuration and Settings"
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <Text style={styles.settingsGearIcon}>⚙️</Text>
+            </TouchableOpacity>
+          </View>
           <Text style={styles.headerSubtitle}>
             {isAwaitingFrontPhoto
               ? 'New barcode detected — frame the front of the product and take a photo'
@@ -1607,6 +1672,7 @@ export function BarcodeScannerView({
                             {(lastSentCount ?? storedBarcodes.length) === 1
                               ? 'product'
                               : 'products'}
+                            {lastSentLanguage ? ` • ${lastSentLanguage}` : ''}
                           </Text>
                         </View>
                         <MarkdownText content={item} selectable />
@@ -1748,6 +1814,107 @@ export function BarcodeScannerView({
           </SafeAreaView>
         </View>
       </Modal>
+
+      <Modal
+        visible={isSettingsModalVisible}
+        animationType="fade"
+        transparent={true}
+        onRequestClose={() => setIsSettingsModalVisible(false)}
+      >
+        <View style={styles.dialogBackdrop}>
+          <View style={styles.settingsDialogCard}>
+            <View style={styles.settingsModalHeader}>
+              <View style={styles.modalHeaderTitles}>
+                <Text style={styles.dialogTitle}>Configuration & Settings</Text>
+                <Text style={styles.settingsSubtitle}>
+                  General application preferences saved automatically on device.
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={styles.modalCloseButton}
+                onPress={() => setIsSettingsModalVisible(false)}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.modalCloseButtonText}>Done</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.settingsSectionCard}>
+              <View style={styles.settingsSectionHeaderRow}>
+                <Text style={styles.settingsSectionLabel}>
+                  RECIPE OUTPUT LANGUAGE
+                </Text>
+                <View style={styles.currentLanguageBadge}>
+                  <Text style={styles.currentLanguageBadgeText}>
+                    {recipeLanguage}
+                  </Text>
+                </View>
+              </View>
+              <Text style={styles.settingsSectionDescription}>
+                Recipes returned when using &quot;Send All Products&quot; or
+                &quot;Send Selected &amp; Suggest Recipe&quot; will be written
+                in this language.
+              </Text>
+
+              <View style={styles.languageOptionsGrid}>
+                {SUPPORTED_RECIPE_LANGUAGES.map((lang) => {
+                  const isSelected =
+                    recipeLanguage.trim().toLowerCase() === lang.toLowerCase();
+                  return (
+                    <TouchableOpacity
+                      key={lang}
+                      style={[
+                        styles.languageOptionChip,
+                        isSelected ? styles.languageOptionChipSelected : null,
+                      ]}
+                      onPress={() => {
+                        setCustomLanguageInput('');
+                        handleSelectLanguage(lang);
+                      }}
+                      activeOpacity={0.8}
+                    >
+                      <Text
+                        style={[
+                          styles.languageOptionChipText,
+                          isSelected
+                            ? styles.languageOptionChipTextSelected
+                            : null,
+                        ]}
+                      >
+                        {isSelected ? `✓ ${lang}` : lang}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <View style={styles.customLanguageRow}>
+                <TextInput
+                  style={[styles.formTextInput, styles.customLanguageTextInput]}
+                  value={customLanguageInput}
+                  onChangeText={setCustomLanguageInput}
+                  placeholder="Or enter another language..."
+                  placeholderTextColor="#64748B"
+                  autoCapitalize="words"
+                  returnKeyType="done"
+                  onSubmitEditing={handleSaveCustomLanguage}
+                />
+                {customLanguageInput.trim().length > 0 && (
+                  <TouchableOpacity
+                    style={styles.applyCustomLanguageButton}
+                    onPress={handleSaveCustomLanguage}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.applyCustomLanguageButtonText}>
+                      Set
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -1778,13 +1945,38 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: 'rgba(15, 23, 42, 0.78)',
     paddingVertical: 14,
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     borderRadius: 16,
+  },
+  headerTopRow: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  headerSpacer: {
+    width: 32,
+    height: 32,
+  },
+  settingsGearButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(51, 65, 85, 0.55)',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  settingsGearIcon: {
+    fontSize: 15,
   },
   headerTitle: {
     color: '#F8FAFC',
     fontSize: 20,
     fontWeight: '700',
+    textAlign: 'center',
+    flex: 1,
   },
   headerSubtitle: {
     color: '#94A3B8',
@@ -2829,5 +3021,119 @@ const styles = StyleSheet.create({
   manualFormActions: {
     gap: 10,
     marginTop: 4,
+  },
+  settingsDialogCard: {
+    backgroundColor: '#1E293B',
+    borderRadius: 20,
+    padding: 20,
+    width: '100%',
+    maxWidth: 420,
+    borderWidth: 1,
+    borderColor: '#334155',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.4,
+    shadowRadius: 12,
+    elevation: 8,
+    gap: 16,
+  },
+  settingsModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+  },
+  settingsSubtitle: {
+    color: '#94A3B8',
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  settingsSectionCard: {
+    backgroundColor: '#0F172A',
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#334155',
+    gap: 12,
+  },
+  settingsSectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  settingsSectionLabel: {
+    color: '#94A3B8',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+  },
+  currentLanguageBadge: {
+    backgroundColor: 'rgba(56, 189, 248, 0.15)',
+    borderWidth: 1,
+    borderColor: '#38BDF8',
+    paddingVertical: 3,
+    paddingHorizontal: 10,
+    borderRadius: 999,
+  },
+  currentLanguageBadgeText: {
+    color: '#38BDF8',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  settingsSectionDescription: {
+    color: '#CBD5E1',
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  languageOptionsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  languageOptionChip: {
+    backgroundColor: '#1E293B',
+    borderWidth: 1,
+    borderColor: '#334155',
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  languageOptionChipSelected: {
+    backgroundColor: 'rgba(34, 197, 94, 0.18)',
+    borderColor: '#22C55E',
+  },
+  languageOptionChipText: {
+    color: '#CBD5E1',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  languageOptionChipTextSelected: {
+    color: '#4ADE80',
+    fontWeight: '700',
+  },
+  customLanguageRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 2,
+  },
+  customLanguageTextInput: {
+    flex: 1,
+    paddingVertical: 10,
+    fontSize: 14,
+    backgroundColor: '#1E293B',
+  },
+  applyCustomLanguageButton: {
+    backgroundColor: '#0284C7',
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  applyCustomLanguageButtonText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

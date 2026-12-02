@@ -57,7 +57,8 @@ export interface UseBarcodeScannerReturn {
   uploadFrontPhoto: (photoUriOverride?: string) => Promise<ProductInfo | null>;
   sendStoredBarcodesToServer: (
     selectedEntries?: StoredBarcodeEntry[],
-    userInstructions?: string | null
+    userInstructions?: string | null,
+    language?: string | null
   ) => Promise<ScannedBarcodesSyncResponse | null>;
   clearRecipeSuggestion: () => void;
   refreshStoredBarcodes: () => StoredBarcodeEntry[];
@@ -346,7 +347,8 @@ export function useBarcodeScanner(
   const sendStoredBarcodesToServer = useCallback(
     async (
       selectedEntries?: StoredBarcodeEntry[],
-      userInstructions?: string | null
+      userInstructions?: string | null,
+      language?: string | null
     ): Promise<ScannedBarcodesSyncResponse | null> => {
       setIsSendingBarcodes(true);
       setSendBarcodesError(null);
@@ -361,10 +363,15 @@ export function useBarcodeScanner(
           userInstructions.trim().length > 0
             ? userInstructions.trim()
             : null;
+        const normalizedLanguage =
+          typeof language === 'string' && language.trim().length > 0
+            ? language.trim()
+            : null;
         const response = await sendScannedBarcodesToServer(
           entriesToSend,
           serverBaseUrl,
-          normalizedInstructions
+          normalizedInstructions,
+          normalizedLanguage
         );
         const isSubset =
           selectedEntries !== undefined &&

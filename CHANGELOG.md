@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.23.0] - 2026-12-02
+
+### Added
+- **Persistent Recipe Language Configuration & Server Translation Instruction (`src/components/BarcodeScannerView.tsx`, `src/utils/barcodeStorage.ts`, `src/utils/productApi.ts`, `src/hooks/useBarcodeScanner.ts`, `src/types/barcode.ts`, `server/main.py`, `server/app/agents/state.py`, `server/app/agents/nodes.py`, `server/app/agents/graph.py`):** Added a discreet **`⚙️` Configuration & Settings** modal accessible from the top-right header where users can configure and persist their preferred recipe output language in `Paths.document/app_settings.json` (`loadAppSettings` / `saveAppSettings`). When sending products via **"Send All Products"** or **"Send Selected & Suggest Recipe"**, the client sends `language` alongside `items` and `user_instructions` to `POST /products/scanned-barcodes`. Updated `ScannedBarcodesSyncRequest`, `ScannedBarcodesSyncResponse`, `RecipeAgentState`, `format_pantry_items_prompt`, and `suggest_recipe_node` to append an instruction translating the final 3 recipe suggestions into the requested language while keeping existing prompts unchanged.
+
 ## [0.22.0] - 2026-12-01
 
 ### Changed

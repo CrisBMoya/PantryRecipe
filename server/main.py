@@ -146,28 +146,35 @@ async def receive_scanned_barcodes(
     | list[ScannedBarcodeItem]
     | dict[str, list[ScannedBarcodeItem]] = Body(
         ...,
-        description="Array of entries (or object containing 'items'/'barcodes' and optional 'user_instructions') from scanned_barcodes.json.",
+        description="Array of entries (or object containing 'items'/'barcodes' and optional 'user_instructions' and 'language') from scanned_barcodes.json.",
     ),
 ) -> ScannedBarcodesSyncResponse:
-    """Receive the elements from scanned_barcodes.json (product titles, brands, and web results) and optional user instructions, and log them."""
+    """Receive the elements from scanned_barcodes.json (product titles, brands, and web results), optional user instructions, and optional target language, and log them."""
     user_instructions: str | None = None
+    language: str | None = None
     if isinstance(payload, ScannedBarcodesSyncRequest):
         raw_items = payload.items
         if payload.user_instructions and payload.user_instructions.strip():
             user_instructions = payload.user_instructions.strip()
+        if payload.language and payload.language.strip():
+            language = payload.language.strip()
     elif isinstance(payload, dict):
         raw_items = payload.get("items") or payload.get("barcodes") or []
         raw_instructions = payload.get("user_instructions")
         if isinstance(raw_instructions, str) and raw_instructions.strip():
             user_instructions = raw_instructions.strip()
+        raw_language = payload.get("language")
+        if isinstance(raw_language, str) and raw_language.strip():
+            language = raw_language.strip()
     else:
         raw_items = payload
 
     normalized_items: list[ScannedBarcodeItem] = []
     logger.info(
-        "Received scanned_barcodes.json (/products/scanned-barcodes) | total_items=%d | user_instructions=%r",
+        "Received scanned_barcodes.json (/products/scanned-barcodes) | total_items=%d | user_instructions=%r | language=%r",
         len(raw_items),
         user_instructions,
+        language,
     )
 
     for index, item in enumerate(raw_items, start=1):
@@ -216,6 +223,7 @@ async def receive_scanned_barcodes(
     recipe_suggestions = await arun_recipe_agent(
         normalized_items,
         user_instructions=user_instructions,
+        language=language,
     )
     primary_recipe = recipe_suggestions[0] if recipe_suggestions else None
 
@@ -224,6 +232,7 @@ async def receive_scanned_barcodes(
         received_count=len(normalized_items),
         items=normalized_items,
         user_instructions=user_instructions,
+        language=language,
         recipe_suggestion=primary_recipe,
         recipe_suggestions=recipe_suggestions,
     )
