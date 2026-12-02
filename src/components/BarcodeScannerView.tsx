@@ -432,9 +432,9 @@ export function BarcodeScannerView({
         return;
       }
 
-      const savedUri = attachFrontPhoto(captured.uri);
+      const savedUri = await attachFrontPhoto(captured.uri);
       if (!savedUri) {
-        setPhotoError('Failed to save photo to device storage.');
+        setPhotoError('Failed to save photo thumbnail to device storage.');
         return;
       }
 

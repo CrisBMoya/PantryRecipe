@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import {
   BarcodeOriginStatus,
   ManualProductInput,
@@ -9,6 +10,8 @@ import {
 
 export const SCANNED_CODES_FILENAME = 'scanned_barcodes.json';
 export const PRODUCT_PHOTOS_DIR_NAME = 'product_photos';
+export const THUMBNAIL_MAX_DIMENSION = 256;
+export const THUMBNAIL_COMPRESSION = 0.7;
 
 function getStorageFile(): File {
   return new File(Paths.document, SCANNED_CODES_FILENAME);
@@ -202,19 +205,60 @@ export function checkAndSaveBarcode(barcode: ScannedBarcode): {
   };
 }
 
+async function generateThumbnailFileUri(sourcePhotoUri: string): Promise<string> {
+  const context = ImageManipulator.manipulate(sourcePhotoUri, {
+    maxWidth: THUMBNAIL_MAX_DIMENSION,
+    maxHeight: THUMBNAIL_MAX_DIMENSION,
+  });
+  try {
+    context.resize({ width: THUMBNAIL_MAX_DIMENSION });
+    const renderedImage = await context.renderAsync();
+    try {
+      const savedThumbnail = await renderedImage.saveAsync({
+        compress: THUMBNAIL_COMPRESSION,
+        format: SaveFormat.JPEG,
+      });
+      return savedThumbnail.uri;
+    } finally {
+      renderedImage.release();
+    }
+  } finally {
+    context.release();
+  }
+}
+
 /**
- * Copies a captured front product photo from temporary camera cache into
- * persistent device storage (`Paths.document/product_photos`) and updates
- * the corresponding entry in `scanned_barcodes.json` so it can later be
- * uploaded via API.
+ * Deletes a temporary photo file (such as the full-resolution camera capture in cache)
+ * once it has been analyzed by the server or is no longer needed.
  */
-export function saveFrontProductPhoto(
+export function deleteTemporaryPhotoFile(photoUri?: string | null): void {
+  if (!photoUri) {
+    return;
+  }
+  try {
+    const file = new File(photoUri);
+    if (file.exists) {
+      file.delete();
+    }
+  } catch {
+    // Ignore cleanup errors for temporary photo file
+  }
+}
+
+/**
+ * Downsizes a captured front product photo into a small thumbnail and saves ONLY
+ * the thumbnail in persistent device storage (`Paths.document/product_photos`),
+ * deleting any previous stored photo for the barcode, then updates `scanned_barcodes.json`.
+ * The original `sourcePhotoUri` in camera cache is kept intact until uploaded to the server
+ * for product analysis and then cleaned up via `deleteTemporaryPhotoFile`.
+ */
+export async function saveFrontProductPhoto(
   barcodeData: string,
   sourcePhotoUri: string
-): {
+): Promise<{
   savedPhotoUri: string;
   entry: StoredBarcodeEntry | null;
-} {
+}> {
   const normalizedData = barcodeData.trim();
   const photosDir = getPhotosDirectory();
 
@@ -223,14 +267,22 @@ export function saveFrontProductPhoto(
   }
 
   const safeCode = sanitizeBarcodeFilename(normalizedData);
-  const filename = `${safeCode}_front_${Date.now()}.jpg`;
+  const filename = `${safeCode}_thumb_${Date.now()}.jpg`;
   const destinationFile = new File(photosDir, filename);
 
-  const sourceFile = new File(sourcePhotoUri);
-  if (destinationFile.exists) {
-    destinationFile.delete();
+  let thumbnailCacheUri: string | null = null;
+  try {
+    thumbnailCacheUri = await generateThumbnailFileUri(sourcePhotoUri);
+    const thumbnailCacheFile = new File(thumbnailCacheUri);
+    if (destinationFile.exists) {
+      destinationFile.delete();
+    }
+    await thumbnailCacheFile.copy(destinationFile);
+  } finally {
+    if (thumbnailCacheUri && thumbnailCacheUri !== sourcePhotoUri) {
+      deleteTemporaryPhotoFile(thumbnailCacheUri);
+    }
   }
-  sourceFile.copy(destinationFile);
 
   const savedPhotoUri = destinationFile.uri;
   const entries = loadStoredBarcodes();
@@ -240,6 +292,11 @@ export function saveFrontProductPhoto(
 
   let updatedEntry: StoredBarcodeEntry | null = null;
   if (existingIndex !== -1) {
+    const previousPhotoUri = entries[existingIndex].frontPhotoUri;
+    if (previousPhotoUri && previousPhotoUri !== savedPhotoUri) {
+      deleteTemporaryPhotoFile(previousPhotoUri);
+    }
+
     updatedEntry = {
       ...entries[existingIndex],
       frontPhotoUri: savedPhotoUri,
@@ -252,6 +309,80 @@ export function saveFrontProductPhoto(
     savedPhotoUri,
     entry: updatedEntry,
   };
+}
+
+/**
+ * Converts any legacy full-resolution photos in `scanned_barcodes.json` into
+ * small thumbnails (`_thumb_`) and deletes the original full-size files.
+ */
+export async function migrateStoredPhotosToThumbnails(): Promise<
+  StoredBarcodeEntry[]
+> {
+  const entries = loadStoredBarcodes();
+  let hasChanges = false;
+  const photosDir = getPhotosDirectory();
+
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
+    const currentUri = entry.frontPhotoUri;
+    if (!currentUri || currentUri.includes('_thumb_')) {
+      continue;
+    }
+
+    try {
+      const currentFile = new File(currentUri);
+      if (!currentFile.exists) {
+        continue;
+      }
+
+      if (!photosDir.exists) {
+        photosDir.create({ intermediates: true, idempotent: true });
+      }
+
+      const safeCode = sanitizeBarcodeFilename(entry.data);
+      const filename = `${safeCode}_thumb_${Date.now()}.jpg`;
+      const destinationFile = new File(photosDir, filename);
+
+      let thumbnailCacheUri: string | null = null;
+      try {
+        thumbnailCacheUri = await generateThumbnailFileUri(currentUri);
+        const thumbnailCacheFile = new File(thumbnailCacheUri);
+        if (destinationFile.exists) {
+          destinationFile.delete();
+        }
+        await thumbnailCacheFile.copy(destinationFile);
+      } finally {
+        if (thumbnailCacheUri && thumbnailCacheUri !== currentUri) {
+          deleteTemporaryPhotoFile(thumbnailCacheUri);
+        }
+      }
+
+      try {
+        if (currentFile.exists && currentFile.uri !== destinationFile.uri) {
+          currentFile.delete();
+        }
+      } catch {
+        // Ignore cleanup errors for legacy full-size photo
+      }
+
+      entries[i] = {
+        ...entry,
+        frontPhotoUri: destinationFile.uri,
+      };
+      hasChanges = true;
+    } catch (error) {
+      console.warn(
+        `Failed to migrate photo for barcode ${entry.data} to thumbnail:`,
+        error
+      );
+    }
+  }
+
+  if (hasChanges) {
+    writeStoredBarcodes(entries);
+  }
+
+  return entries;
 }
 
 /**

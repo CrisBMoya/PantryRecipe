@@ -11,8 +11,8 @@ Because multiple LLMs and fresh sessions work on this repository, adhere strictl
 ## 1. Tech Stack & Entry Points
 - **Mobile Framework:** Expo (`~58.0.25`), React 19 (`19.3.0`), React Native (`0.88.1`), TypeScript (`~6.0.3`).
 - **Mobile Entry Point:** `index.ts` -> `App.tsx` (Currently using standard root registration via `registerRootComponent(App)`. *Note: `expo-router` is NOT currently installed; do not import `expo-router` unless explicitly asked to migrate routing*).
-- **Camera & Barcode:** `expo-camera` (`CameraView`, `useCameraPermissions`).
-- **Local Storage:** `expo-file-system` (`File`, `Directory`, `Paths.document`) for persisting scanned barcodes (`scanned_barcodes.json`) and captured front product photos (`product_photos/`) on device for future API upload.
+- **Camera & Barcode:** `expo-camera` (`CameraView`, `useCameraPermissions`) and `expo-image-manipulator` (`ImageManipulator`, `SaveFormat`) for resizing captured product photos into small thumbnails.
+- **Local Storage:** `expo-file-system` (`File`, `Directory`, `Paths.document`) for persisting scanned barcodes (`scanned_barcodes.json`) and small front product photo thumbnails (`product_photos/`) on device (while temporary full-resolution camera captures are uploaded to the server for analysis and then deleted).
 - **Backend & Agent Framework (`server/`):** Python `>=3.14` managed with `uv`, `fastapi`, `uvicorn`, `python-multipart`, `langgraph`, `langchain`, `langchain-google-genai` (default model `gemini-2.5-flash`), `pydantic`, and `python-dotenv`.
 - **Backend Entry Point:** `server/main.py` (`FastAPI` app `main:app`) -> `server/app/agents/graph.py` (`arun_product_image_agent` / `run_product_image_agent` and `arun_recipe_agent` / `run_recipe_agent`).
 
@@ -43,7 +43,7 @@ Because multiple LLMs and fresh sessions work on this repository, adhere strictl
 │   ├── types/
 │   │   └── barcode.ts                  # Shared TypeScript interfaces (ScannedBarcode, StoredBarcodeEntry, ProductInfo, ManualProductInput, ScannedBarcodesSyncResponse, etc.)
 │   └── utils/
-│       ├── barcodeStorage.ts           # Local device persistence for scanned & manually added products (scanned_barcodes.json, including boolean in_existence state) & photos (product_photos/)
+│       ├── barcodeStorage.ts           # Local device persistence for scanned & manually added products (scanned_barcodes.json, including boolean in_existence state) & small product photo thumbnails (product_photos/)
 │       ├── barcodeValidator.ts         # Pure GS1 Modulo-10 checksum & format validators
 │       └── productApi.ts               # API client sending binary photo bytes (/products/analyze-bytes) and all or selected scanned_barcodes.json entries with optional user_instructions (/products/scanned-barcodes)
 ```
@@ -64,7 +64,7 @@ Because multiple LLMs and fresh sessions work on this repository, adhere strictl
    - Every verified barcode is checked against `Paths.document/scanned_barcodes.json` via `checkAndSaveBarcode` (`src/utils/barcodeStorage.ts`) and tagged with `status: 'new' | 'old'`, always setting `in_existence: true` (whether new or re-scanning an old barcode).
    - Every stored product in `scanned_barcodes.json` persists a boolean `in_existence` field alongside `brand`, `product_name`, and `description` (`search_result`). Users can mark any product as out of existence (`in_existence: false`) or back in existence (`in_existence: true`) via `setStoredBarcodeExistence` / `setBarcodeExistence`, and scanning an old barcode automatically sets `in_existence: true`.
    - When a barcode is `'new'` (or missing `frontPhotoUri`), `BarcodeScannerView` prompts the user to capture a **Front product photo** using `CameraView.takePictureAsync`.
-   - Captured photos must be copied from temporary camera cache into persistent storage (`Paths.document/product_photos/<barcode>_front_<timestamp>.jpg`) via `saveFrontProductPhoto` / `attachFrontPhoto`, updating `frontPhotoUri` on the stored entry so it remains available for future API uploads to the backend server.
+   - Captured photos must be downsized into small thumbnails (`THUMBNAIL_MAX_DIMENSION = 256`, JPEG `THUMBNAIL_COMPRESSION = 0.7`) via `expo-image-manipulator` and saved in persistent storage (`Paths.document/product_photos/<barcode>_thumb_<timestamp>.jpg`) via `saveFrontProductPhoto` / `attachFrontPhoto`, updating `frontPhotoUri` on the stored entry. The temporary original camera photo is sent to the server for Gemini vision analysis and deleted once analysis completes (or when the scanner resets/retakes), so high-resolution images are never retained in persistent storage.
    - When the server extracts `ProductInfo` (`product_name`, `brand`, and `search_result`), `saveProductInfoForBarcode` persists `product_name`, `brand`, `description`, `search_result`, and `in_existence` directly alongside the barcode in `scanned_barcodes.json` (as well as inside `productInfo`), and `deleteStoredBarcode` removes an entry and its associated photo file from local storage.
    - Users can also add products manually (`type: 'manual'`, generated `MANUAL-<timestamp>` identifier) by entering `product_name`, `brand`, and `description` via `addManualProduct` / `createManualProduct`, which persists the entry with `in_existence: true` (mapping `description` to `description` and `search_result`) directly in `scanned_barcodes.json` for viewing and recipe generation.
 

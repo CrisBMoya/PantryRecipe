@@ -13,7 +13,9 @@ import {
   addManualProduct,
   checkAndSaveBarcode,
   deleteStoredBarcode,
+  deleteTemporaryPhotoFile,
   loadStoredBarcodes,
+  migrateStoredPhotosToThumbnails,
   saveFrontProductPhoto,
   saveProductInfoForBarcode,
   setStoredBarcodeExistence,
@@ -51,7 +53,7 @@ export interface UseBarcodeScannerReturn {
   handleBarcodeScanned: (result: BarcodeScanningResult) => void;
   startScanning: () => void;
   resetScanner: () => void;
-  attachFrontPhoto: (sourcePhotoUri: string) => string | null;
+  attachFrontPhoto: (sourcePhotoUri: string) => Promise<string | null>;
   uploadFrontPhoto: (photoUriOverride?: string) => Promise<ProductInfo | null>;
   sendStoredBarcodesToServer: (
     selectedEntries?: StoredBarcodeEntry[],
@@ -106,6 +108,23 @@ export function useBarcodeScanner(
     count: 0,
     lastTimestamp: 0,
   });
+  const pendingOriginalPhotoUriRef = useRef<string | null>(null);
+
+  const cleanupPendingOriginalPhoto = useCallback(() => {
+    if (pendingOriginalPhotoUriRef.current) {
+      deleteTemporaryPhotoFile(pendingOriginalPhotoUriRef.current);
+      pendingOriginalPhotoUriRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (pendingOriginalPhotoUriRef.current) {
+        deleteTemporaryPhotoFile(pendingOriginalPhotoUriRef.current);
+        pendingOriginalPhotoUriRef.current = null;
+      }
+    };
+  }, []);
 
   const refreshStoredBarcodes = useCallback((): StoredBarcodeEntry[] => {
     const entries = loadStoredBarcodes();
@@ -116,6 +135,9 @@ export function useBarcodeScanner(
   const removeStoredBarcode = useCallback(
     (barcodeData: string): StoredBarcodeEntry[] => {
       const normalized = barcodeData.trim();
+      if (scannedResult?.data === normalized) {
+        cleanupPendingOriginalPhoto();
+      }
       const remaining = deleteStoredBarcode(normalized);
       setStoredBarcodes(remaining);
       setScannedResult((prev) =>
@@ -123,7 +145,7 @@ export function useBarcodeScanner(
       );
       return remaining;
     },
-    []
+    [scannedResult?.data, cleanupPendingOriginalPhoto]
   );
 
   const setBarcodeExistence = useCallback(
@@ -166,6 +188,12 @@ export function useBarcodeScanner(
   );
 
   useEffect(() => {
+    void migrateStoredPhotosToThumbnails().then((migratedEntries) => {
+      setStoredBarcodes(migratedEntries);
+    });
+  }, []);
+
+  useEffect(() => {
     const resolvedUrl = resolveServerBaseUrl(serverBaseUrl);
     const parsedUrl = new URL(resolvedUrl);
     const port =
@@ -177,26 +205,31 @@ export function useBarcodeScanner(
   }, [serverBaseUrl]);
 
   const startScanning = useCallback(() => {
+    cleanupPendingOriginalPhoto();
     candidateRef.current = { data: '', type: '', count: 0, lastTimestamp: 0 };
     setVerifyingProgress(0);
     setScannedResult(null);
     setUploadError(null);
     setIsUploadingPhoto(false);
     setIsScanning(true);
-  }, []);
+  }, [cleanupPendingOriginalPhoto]);
 
   const resetScanner = useCallback(() => {
+    cleanupPendingOriginalPhoto();
     candidateRef.current = { data: '', type: '', count: 0, lastTimestamp: 0 };
     setVerifyingProgress(0);
     setScannedResult(null);
     setUploadError(null);
     setIsUploadingPhoto(false);
     setIsScanning(false);
-  }, []);
+  }, [cleanupPendingOriginalPhoto]);
 
   const uploadFrontPhoto = useCallback(
     async (photoUriOverride?: string): Promise<ProductInfo | null> => {
-      const targetUri = photoUriOverride ?? scannedResult?.frontPhotoUri;
+      const targetUri =
+        photoUriOverride ??
+        pendingOriginalPhotoUriRef.current ??
+        scannedResult?.frontPhotoUri;
       const targetBarcodeData = scannedResult?.data;
       if (!targetUri || !targetBarcodeData) {
         return null;
@@ -217,6 +250,18 @@ export function useBarcodeScanner(
         );
         setStoredBarcodes(loadStoredBarcodes());
 
+        // Original photo has been analyzed by the server and is no longer needed; remove it
+        if (
+          pendingOriginalPhotoUriRef.current &&
+          pendingOriginalPhotoUriRef.current !== savedEntry?.frontPhotoUri
+        ) {
+          deleteTemporaryPhotoFile(pendingOriginalPhotoUriRef.current);
+          pendingOriginalPhotoUriRef.current = null;
+        }
+        if (photoUriOverride && photoUriOverride !== savedEntry?.frontPhotoUri) {
+          deleteTemporaryPhotoFile(photoUriOverride);
+        }
+
         setScannedResult((prev) => {
           if (!prev || prev.data !== targetBarcodeData) {
             return prev;
@@ -224,7 +269,7 @@ export function useBarcodeScanner(
           const updated: ScannedBarcode = {
             ...prev,
             in_existence: savedEntry?.in_existence ?? prev.in_existence ?? true,
-            frontPhotoUri: targetUri,
+            frontPhotoUri: savedEntry?.frontPhotoUri ?? prev.frontPhotoUri,
             product_name: productInfo.product_name,
             brand: productInfo.brand,
             description:
@@ -258,11 +303,19 @@ export function useBarcodeScanner(
   );
 
   const attachFrontPhoto = useCallback(
-    (sourcePhotoUri: string): string | null => {
+    async (sourcePhotoUri: string): Promise<string | null> => {
       if (!scannedResult) return null;
 
       try {
-        const { savedPhotoUri } = saveFrontProductPhoto(
+        if (
+          pendingOriginalPhotoUriRef.current &&
+          pendingOriginalPhotoUriRef.current !== sourcePhotoUri
+        ) {
+          deleteTemporaryPhotoFile(pendingOriginalPhotoUriRef.current);
+        }
+        pendingOriginalPhotoUriRef.current = sourcePhotoUri;
+
+        const { savedPhotoUri } = await saveFrontProductPhoto(
           scannedResult.data,
           sourcePhotoUri
         );
@@ -276,14 +329,14 @@ export function useBarcodeScanner(
           productInfo: undefined,
         };
         console.log(
-          `[BarcodeScanner] Saved front product photo for ${scannedResult.data}: ${savedPhotoUri}`
+          `[BarcodeScanner] Saved front product photo thumbnail for ${scannedResult.data}: ${savedPhotoUri}`
         );
         setScannedResult(updatedBarcode);
         onScanned?.(updatedBarcode);
-        void uploadFrontPhoto(savedPhotoUri);
+        void uploadFrontPhoto(sourcePhotoUri);
         return savedPhotoUri;
       } catch (error) {
-        console.warn('Failed to save front product photo:', error);
+        console.warn('Failed to save front product photo thumbnail:', error);
         return null;
       }
     },

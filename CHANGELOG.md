@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.22.0] - 2026-12-01
+
+### Changed
+- **Thumbnail-Only Product Photo Storage & Original Capture Cleanup (`package.json`, `src/utils/barcodeStorage.ts`, `src/hooks/useBarcodeScanner.ts`, `src/components/BarcodeScannerView.tsx`):** Installed `expo-image-manipulator` and updated `saveFrontProductPhoto` to downsample and resize captured product photos into small JPEG thumbnails (`THUMBNAIL_MAX_DIMENSION = 256`, `THUMBNAIL_COMPRESSION = 0.7`) stored as `<barcode>_thumb_<timestamp>.jpg` in `Paths.document/product_photos`. The temporary full-resolution camera capture is sent to the server for Gemini vision extraction (`uploadFrontPhoto`) and automatically deleted via `deleteTemporaryPhotoFile` once analysis completes (or when retaking/resetting), ensuring high-resolution images are never retained in persistent device storage. Added `migrateStoredPhotosToThumbnails` on startup to convert any previously stored full-size photos into thumbnails and remove the original files.
+
 ## [0.21.0] - 2026-12-01
 
 ### Changed
