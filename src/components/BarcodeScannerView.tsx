@@ -19,6 +19,7 @@ import {
   NativeScrollEvent,
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as Clipboard from 'expo-clipboard';
 import {
   BarcodeScannerConfig,
   ScannedBarcode,
@@ -85,10 +86,16 @@ export function BarcodeScannerView({
   const [selectedBarcodeIds, setSelectedBarcodeIds] = useState<string[]>([]);
   const [lastSentCount, setLastSentCount] = useState<number | null>(null);
   const [activeRecipeIndex, setActiveRecipeIndex] = useState<number>(0);
+  const [copiedRecipeIndex, setCopiedRecipeIndex] = useState<number | null>(
+    null
+  );
   const [previewCardWidth, setPreviewCardWidth] = useState<number>(0);
   const { width: windowWidth } = useWindowDimensions();
   const modalRecipeListRef = useRef<FlatList<string>>(null);
   const previewRecipeListRef = useRef<FlatList<string>>(null);
+  const copyFeedbackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
 
   const {
     isScanning,
@@ -397,6 +404,35 @@ export function BarcodeScannerView({
       response?.recipe_suggestion
     ) {
       setIsRecipeModalVisible(true);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (copyFeedbackTimeoutRef.current) {
+        clearTimeout(copyFeedbackTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopyRecipeToClipboard = async (
+    recipeContent: string,
+    index: number
+  ) => {
+    if (!recipeContent) {
+      return;
+    }
+    try {
+      await Clipboard.setStringAsync(recipeContent);
+      setCopiedRecipeIndex(index);
+      if (copyFeedbackTimeoutRef.current) {
+        clearTimeout(copyFeedbackTimeoutRef.current);
+      }
+      copyFeedbackTimeoutRef.current = setTimeout(() => {
+        setCopiedRecipeIndex((prev) => (prev === index ? null : prev));
+      }, 2200);
+    } catch (error) {
+      console.warn('Failed to copy recipe to clipboard:', error);
     }
   };
 
@@ -1164,21 +1200,47 @@ export function BarcodeScannerView({
                         offset: previewCardWidth * index,
                         index,
                       })}
-                      renderItem={({ item }) => (
-                        <ScrollView
-                          style={[
-                            styles.recipePreviewScroll,
-                            { width: previewCardWidth },
-                          ]}
-                          nestedScrollEnabled={true}
-                        >
-                          <MarkdownText
-                            content={item}
-                            variant="compact"
-                            selectable
-                          />
-                        </ScrollView>
-                      )}
+                      renderItem={({ item, index }) => {
+                        const isCopied = copiedRecipeIndex === index;
+                        return (
+                          <ScrollView
+                            style={[
+                              styles.recipePreviewScroll,
+                              { width: previewCardWidth },
+                            ]}
+                            nestedScrollEnabled={true}
+                          >
+                            <MarkdownText
+                              content={item}
+                              variant="compact"
+                              selectable
+                            />
+                            <TouchableOpacity
+                              style={[
+                                styles.copyRecipeButtonCompact,
+                                isCopied ? styles.copyRecipeButtonCopied : null,
+                              ]}
+                              onPress={() =>
+                                void handleCopyRecipeToClipboard(item, index)
+                              }
+                              activeOpacity={0.8}
+                            >
+                              <Text
+                                style={[
+                                  styles.copyRecipeButtonTextCompact,
+                                  isCopied
+                                    ? styles.copyRecipeButtonTextCopied
+                                    : null,
+                                ]}
+                              >
+                                {isCopied
+                                  ? '✓ Copied to Clipboard'
+                                  : 'Copy Recipe to Clipboard'}
+                              </Text>
+                            </TouchableOpacity>
+                          </ScrollView>
+                        );
+                      }}
                     />
                   ) : (
                     <ScrollView
@@ -1190,6 +1252,34 @@ export function BarcodeScannerView({
                         variant="compact"
                         selectable
                       />
+                      <TouchableOpacity
+                        style={[
+                          styles.copyRecipeButtonCompact,
+                          copiedRecipeIndex === activeRecipeIndex
+                            ? styles.copyRecipeButtonCopied
+                            : null,
+                        ]}
+                        onPress={() =>
+                          void handleCopyRecipeToClipboard(
+                            displayedRecipes[activeRecipeIndex] ?? '',
+                            activeRecipeIndex
+                          )
+                        }
+                        activeOpacity={0.8}
+                      >
+                        <Text
+                          style={[
+                            styles.copyRecipeButtonTextCompact,
+                            copiedRecipeIndex === activeRecipeIndex
+                              ? styles.copyRecipeButtonTextCopied
+                              : null,
+                          ]}
+                        >
+                          {copiedRecipeIndex === activeRecipeIndex
+                            ? '✓ Copied to Clipboard'
+                            : 'Copy Recipe to Clipboard'}
+                        </Text>
+                      </TouchableOpacity>
                     </ScrollView>
                   )}
 
@@ -1676,6 +1766,33 @@ export function BarcodeScannerView({
                           </Text>
                         </View>
                         <MarkdownText content={item} selectable />
+                        <View style={styles.copyRecipeFooter}>
+                          <TouchableOpacity
+                            style={[
+                              styles.copyRecipeButton,
+                              copiedRecipeIndex === index
+                                ? styles.copyRecipeButtonCopied
+                                : null,
+                            ]}
+                            onPress={() =>
+                              void handleCopyRecipeToClipboard(item, index)
+                            }
+                            activeOpacity={0.8}
+                          >
+                            <Text
+                              style={[
+                                styles.copyRecipeButtonText,
+                                copiedRecipeIndex === index
+                                  ? styles.copyRecipeButtonTextCopied
+                                  : null,
+                              ]}
+                            >
+                              {copiedRecipeIndex === index
+                                ? '✓ Recipe Copied to Clipboard'
+                                : 'Copy Recipe to Clipboard'}
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
                       </View>
                     </ScrollView>
                   </View>
@@ -2519,6 +2636,52 @@ const styles = StyleSheet.create({
     color: '#94A3B8',
     fontSize: 12,
     fontWeight: '600',
+  },
+  copyRecipeFooter: {
+    marginTop: 18,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: '#334155',
+  },
+  copyRecipeButton: {
+    backgroundColor: 'rgba(56, 189, 248, 0.14)',
+    borderWidth: 1,
+    borderColor: '#38BDF8',
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    borderRadius: 12,
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  copyRecipeButtonCompact: {
+    backgroundColor: 'rgba(56, 189, 248, 0.14)',
+    borderWidth: 1,
+    borderColor: '#38BDF8',
+    paddingVertical: 9,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 10,
+  },
+  copyRecipeButtonCopied: {
+    backgroundColor: 'rgba(34, 197, 94, 0.18)',
+    borderColor: '#22C55E',
+  },
+  copyRecipeButtonText: {
+    color: '#38BDF8',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  copyRecipeButtonTextCompact: {
+    color: '#38BDF8',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  copyRecipeButtonTextCopied: {
+    color: '#4ADE80',
   },
   recipeDotsRow: {
     flexDirection: 'row',

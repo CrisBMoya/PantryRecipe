@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.24.0] - 2026-12-04
+
+### Added
+- **Copy Recipe to Clipboard Button (`package.json`, `src/components/BarcodeScannerView.tsx`):** Installed `expo-clipboard` (`Clipboard.setStringAsync`) and added a **Copy Recipe to Clipboard** button at the bottom of each suggested recipe in both the home screen recipe preview card and the **Suggested Cooking Recipes** modal, with visual confirmation (`✓ Recipe Copied to Clipboard` / `✓ Copied to Clipboard`).
+
 ## [0.23.0] - 2026-12-02
 
 ### Added
