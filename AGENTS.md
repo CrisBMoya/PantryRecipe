@@ -12,7 +12,7 @@ Because multiple LLMs and fresh sessions work on this repository, adhere strictl
 - **Mobile Framework:** Expo (`~58.0.25`), React 19 (`19.3.0`), React Native (`0.88.1`), TypeScript (`~6.0.3`).
 - **Mobile Entry Point:** `index.ts` -> `App.tsx` (Currently using standard root registration via `registerRootComponent(App)`. *Note: `expo-router` is NOT currently installed; do not import `expo-router` unless explicitly asked to migrate routing*).
 - **Camera, Barcode & Clipboard:** `expo-camera` (`CameraView`, `useCameraPermissions`), `expo-image-manipulator` (`ImageManipulator`, `SaveFormat`) for resizing captured product photos into small thumbnails, and `expo-clipboard` (`Clipboard.setStringAsync`) for copying suggested recipes to the device clipboard.
-- **Local Storage:** `expo-file-system` (`File`, `Directory`, `Paths.document`) for persisting scanned barcodes (`scanned_barcodes.json`), application settings (`app_settings.json`, such as the target recipe output language), and small front product photo thumbnails (`product_photos/`) on device (while temporary full-resolution camera captures are uploaded to the server for analysis and then deleted).
+- **Local Storage:** `expo-file-system` (`File`, `Directory`, `Paths.document`) for persisting scanned barcodes (`scanned_barcodes.json`), application settings (`app_settings.json`, such as the target recipe output language), and small front product photo thumbnails (`product_photos/`) on device (while temporary full-resolution camera captures are uploaded to the server for analysis and then deleted), as well as exporting the products JSON database to user-selected device storage via `Directory.pickDirectoryAsync()`.
 - **Backend & Agent Framework (`server/`):** Python `>=3.14` managed with `uv`, `fastapi`, `uvicorn`, `python-multipart`, `langgraph`, `langchain`, `langchain-google-genai` (default model `gemini-2.5-flash`), `pydantic`, and `python-dotenv`.
 - **Backend Entry Point:** `server/main.py` (`FastAPI` app `main:app`) -> `server/app/agents/graph.py` (`arun_product_image_agent` / `run_product_image_agent` and `arun_recipe_agent` / `run_recipe_agent`).
 
@@ -36,14 +36,14 @@ Because multiple LLMs and fresh sessions work on this repository, adhere strictl
 │           └── graph.py                # StateGraph builders & execution helpers (build_product_agent_graph, arun_product_image_agent, build_recipe_agent_graph, arun_recipe_agent)
 ├── src/
 │   ├── components/
-│   │   ├── BarcodeScannerView.tsx      # Camera viewfinder, reticle, scan result, front product photo capture, product existence toggle controls, manual product entry modal, configuration/settings modal (recipe language), product selection modals, optional recipe instructions input, & horizontal swipeable 3-recipe suggestion display UI
+│   │   ├── BarcodeScannerView.tsx      # Camera viewfinder, reticle, scan result, front product photo capture, product existence toggle controls, manual product entry modal, configuration/settings modal (recipe language & products JSON export to phone storage), product selection modals, optional recipe instructions input, & horizontal swipeable 3-recipe suggestion display UI
 │   │   └── MarkdownText.tsx            # Native React Native Markdown renderer (headings, bold/italic/inline code, bullet & numbered lists, blockquotes, code blocks, and dividers) for recipe suggestions
 │   ├── hooks/
 │   │   └── useBarcodeScanner.ts        # Multi-frame consensus, scan state, product existence updates, front photo attachment, manual product creation, and scanned_barcodes.json (all or selected subset + optional user instructions & language) server sync hook
 │   ├── types/
 │   │   └── barcode.ts                  # Shared TypeScript interfaces (ScannedBarcode, StoredBarcodeEntry, ProductInfo, ManualProductInput, AppSettings, ScannedBarcodesSyncResponse, etc.)
 │   └── utils/
-│       ├── barcodeStorage.ts           # Local device persistence for scanned & manually added products (scanned_barcodes.json, including boolean in_existence state), app settings (app_settings.json), & small product photo thumbnails (product_photos/)
+│       ├── barcodeStorage.ts           # Local device persistence for scanned & manually added products (scanned_barcodes.json, including boolean in_existence state), app settings (app_settings.json), small product photo thumbnails (product_photos/), & products JSON export to phone storage via Directory.pickDirectoryAsync()
 │       ├── barcodeValidator.ts         # Pure GS1 Modulo-10 checksum & format validators
 │       └── productApi.ts               # API client sending binary photo bytes (/products/analyze-bytes) and all or selected scanned_barcodes.json entries with optional user_instructions and language (/products/scanned-barcodes)
 ```

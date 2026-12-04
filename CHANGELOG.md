@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.25.0] - 2026-12-04
+
+### Added
+- **Export Products JSON to Phone Storage (`src/utils/barcodeStorage.ts`, `src/components/BarcodeScannerView.tsx`):** Added an option in the **`⚙️` Configuration & Settings** modal allowing users to export the products database (`scanned_barcodes.json`) and save it to any directory on their phone. Implemented `exportStoredBarcodesJsonFile` using `expo-file-system` (`Directory.pickDirectoryAsync`), which prompts the user with the native system folder picker and writes the formatted JSON database with visual progress and confirmation feedback.
+
 ## [0.24.0] - 2026-12-04
 
 ### Added

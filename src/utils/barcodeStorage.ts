@@ -652,4 +652,63 @@ export function addManualProduct(input: ManualProductInput): {
   };
 }
 
+export interface ExportBarcodesJsonResult {
+  exportedUri: string;
+  filename: string;
+  itemCount: number;
+}
+
+/**
+ * Exports the current `scanned_barcodes.json` products database to a user-chosen
+ * directory on the phone using `Directory.pickDirectoryAsync()`.
+ * Returns null if the user cancels the folder picker.
+ */
+export async function exportStoredBarcodesJsonFile(): Promise<ExportBarcodesJsonResult | null> {
+  const entries = loadStoredBarcodes();
+  const jsonContent = JSON.stringify(entries, null, 2);
+
+  // Ensure internal storage file is up to date
+  writeStoredBarcodes(entries);
+
+  let selectedDirectory: Directory;
+  try {
+    selectedDirectory = await Directory.pickDirectoryAsync();
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+    if (message.includes('cancel')) {
+      return null;
+    }
+    throw error;
+  }
+
+  let exportedFile: File;
+  try {
+    exportedFile = selectedDirectory.createFile(
+      SCANNED_CODES_FILENAME,
+      'application/json'
+    );
+  } catch {
+    // Fallback if a file with the exact name already exists in a regular file:// directory
+    const timestamp = new Date()
+      .toISOString()
+      .replace(/[:.]/g, '-')
+      .slice(0, 19);
+    const fallbackFilename = `scanned_barcodes_${timestamp}.json`;
+    exportedFile = selectedDirectory.createFile(
+      fallbackFilename,
+      'application/json'
+    );
+  }
+
+  exportedFile.write(jsonContent);
+
+  return {
+    exportedUri: exportedFile.uri,
+    filename: exportedFile.name || SCANNED_CODES_FILENAME,
+    itemCount: entries.length,
+  };
+}
+
+
 

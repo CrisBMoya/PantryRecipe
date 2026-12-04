@@ -29,6 +29,7 @@ import {
 import { SUPPORTED_BARCODE_TYPES } from '../utils/barcodeValidator';
 import {
   DEFAULT_RECIPE_LANGUAGE,
+  exportStoredBarcodesJsonFile,
   loadAppSettings,
   saveAppSettings,
   SCANNED_CODES_FILENAME,
@@ -73,6 +74,11 @@ export function BarcodeScannerView({
     () => loadAppSettings().language || DEFAULT_RECIPE_LANGUAGE
   );
   const [customLanguageInput, setCustomLanguageInput] = useState<string>('');
+  const [isExportingJson, setIsExportingJson] = useState<boolean>(false);
+  const [exportJsonSuccess, setExportJsonSuccess] = useState<string | null>(
+    null
+  );
+  const [exportJsonError, setExportJsonError] = useState<string | null>(null);
   const [manualProductName, setManualProductName] = useState<string>('');
   const [manualProductBrand, setManualProductBrand] = useState<string>('');
   const [manualProductDescription, setManualProductDescription] =
@@ -225,6 +231,7 @@ export function BarcodeScannerView({
   ]);
 
   const handleOpenSettingsModal = () => {
+    refreshStoredBarcodes();
     const latestSettings = loadAppSettings();
     const currentLang = latestSettings.language || DEFAULT_RECIPE_LANGUAGE;
     setRecipeLanguage(currentLang);
@@ -232,7 +239,36 @@ export function BarcodeScannerView({
       (lang) => lang.toLowerCase() === currentLang.toLowerCase()
     );
     setCustomLanguageInput(isPreset ? '' : currentLang);
+    setExportJsonSuccess(null);
+    setExportJsonError(null);
     setIsSettingsModalVisible(true);
+  };
+
+  const handleExportProductsJson = async () => {
+    if (isExportingJson) {
+      return;
+    }
+    setIsExportingJson(true);
+    setExportJsonSuccess(null);
+    setExportJsonError(null);
+    try {
+      const result = await exportStoredBarcodesJsonFile();
+      if (result) {
+        setExportJsonSuccess(
+          `Saved ${result.filename} (${result.itemCount} ${
+            result.itemCount === 1 ? 'product' : 'products'
+          }) to phone.`
+        );
+      }
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : `Failed to export ${SCANNED_CODES_FILENAME} to phone.`;
+      setExportJsonError(message);
+    } finally {
+      setIsExportingJson(false);
+    }
   };
 
   const handleSelectLanguage = (language: string) => {
@@ -1956,79 +1992,144 @@ export function BarcodeScannerView({
               </TouchableOpacity>
             </View>
 
-            <View style={styles.settingsSectionCard}>
-              <View style={styles.settingsSectionHeaderRow}>
-                <Text style={styles.settingsSectionLabel}>
-                  RECIPE OUTPUT LANGUAGE
-                </Text>
-                <View style={styles.currentLanguageBadge}>
-                  <Text style={styles.currentLanguageBadgeText}>
-                    {recipeLanguage}
+            <ScrollView
+              style={styles.settingsSectionsScroll}
+              contentContainerStyle={styles.settingsSectionsScrollContent}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              <View style={styles.settingsSectionCard}>
+                <View style={styles.settingsSectionHeaderRow}>
+                  <Text style={styles.settingsSectionLabel}>
+                    RECIPE OUTPUT LANGUAGE
                   </Text>
+                  <View style={styles.currentLanguageBadge}>
+                    <Text style={styles.currentLanguageBadgeText}>
+                      {recipeLanguage}
+                    </Text>
+                  </View>
                 </View>
-              </View>
-              <Text style={styles.settingsSectionDescription}>
-                Recipes returned when using &quot;Send All Products&quot; or
-                &quot;Send Selected &amp; Suggest Recipe&quot; will be written
-                in this language.
-              </Text>
+                <Text style={styles.settingsSectionDescription}>
+                  Recipes returned when using &quot;Send All Products&quot; or
+                  &quot;Send Selected &amp; Suggest Recipe&quot; will be written
+                  in this language.
+                </Text>
 
-              <View style={styles.languageOptionsGrid}>
-                {SUPPORTED_RECIPE_LANGUAGES.map((lang) => {
-                  const isSelected =
-                    recipeLanguage.trim().toLowerCase() === lang.toLowerCase();
-                  return (
+                <View style={styles.languageOptionsGrid}>
+                  {SUPPORTED_RECIPE_LANGUAGES.map((lang) => {
+                    const isSelected =
+                      recipeLanguage.trim().toLowerCase() === lang.toLowerCase();
+                    return (
+                      <TouchableOpacity
+                        key={lang}
+                        style={[
+                          styles.languageOptionChip,
+                          isSelected ? styles.languageOptionChipSelected : null,
+                        ]}
+                        onPress={() => {
+                          setCustomLanguageInput('');
+                          handleSelectLanguage(lang);
+                        }}
+                        activeOpacity={0.8}
+                      >
+                        <Text
+                          style={[
+                            styles.languageOptionChipText,
+                            isSelected
+                              ? styles.languageOptionChipTextSelected
+                              : null,
+                          ]}
+                        >
+                          {isSelected ? `✓ ${lang}` : lang}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <View style={styles.customLanguageRow}>
+                  <TextInput
+                    style={[
+                      styles.formTextInput,
+                      styles.customLanguageTextInput,
+                    ]}
+                    value={customLanguageInput}
+                    onChangeText={setCustomLanguageInput}
+                    placeholder="Or enter another language..."
+                    placeholderTextColor="#64748B"
+                    autoCapitalize="words"
+                    returnKeyType="done"
+                    onSubmitEditing={handleSaveCustomLanguage}
+                  />
+                  {customLanguageInput.trim().length > 0 && (
                     <TouchableOpacity
-                      key={lang}
-                      style={[
-                        styles.languageOptionChip,
-                        isSelected ? styles.languageOptionChipSelected : null,
-                      ]}
-                      onPress={() => {
-                        setCustomLanguageInput('');
-                        handleSelectLanguage(lang);
-                      }}
+                      style={styles.applyCustomLanguageButton}
+                      onPress={handleSaveCustomLanguage}
                       activeOpacity={0.8}
                     >
-                      <Text
-                        style={[
-                          styles.languageOptionChipText,
-                          isSelected
-                            ? styles.languageOptionChipTextSelected
-                            : null,
-                        ]}
-                      >
-                        {isSelected ? `✓ ${lang}` : lang}
+                      <Text style={styles.applyCustomLanguageButtonText}>
+                        Set
                       </Text>
                     </TouchableOpacity>
-                  );
-                })}
+                  )}
+                </View>
               </View>
 
-              <View style={styles.customLanguageRow}>
-                <TextInput
-                  style={[styles.formTextInput, styles.customLanguageTextInput]}
-                  value={customLanguageInput}
-                  onChangeText={setCustomLanguageInput}
-                  placeholder="Or enter another language..."
-                  placeholderTextColor="#64748B"
-                  autoCapitalize="words"
-                  returnKeyType="done"
-                  onSubmitEditing={handleSaveCustomLanguage}
-                />
-                {customLanguageInput.trim().length > 0 && (
-                  <TouchableOpacity
-                    style={styles.applyCustomLanguageButton}
-                    onPress={handleSaveCustomLanguage}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={styles.applyCustomLanguageButtonText}>
-                      Set
+              <View style={styles.settingsSectionCard}>
+                <View style={styles.settingsSectionHeaderRow}>
+                  <Text style={styles.settingsSectionLabel}>
+                    PRODUCTS DATABASE ({SCANNED_CODES_FILENAME})
+                  </Text>
+                  <View style={styles.currentLanguageBadge}>
+                    <Text style={styles.currentLanguageBadgeText}>
+                      {storedBarcodes.length}{' '}
+                      {storedBarcodes.length === 1 ? 'item' : 'items'}
                     </Text>
-                  </TouchableOpacity>
+                  </View>
+                </View>
+                <Text style={styles.settingsSectionDescription}>
+                  Export the JSON file holding all your saved products and choose
+                  a folder on your phone to save it.
+                </Text>
+
+                <TouchableOpacity
+                  style={[
+                    styles.exportJsonButton,
+                    isExportingJson ? styles.buttonDisabled : null,
+                  ]}
+                  onPress={() => void handleExportProductsJson()}
+                  disabled={isExportingJson}
+                  activeOpacity={0.8}
+                >
+                  {isExportingJson ? (
+                    <View style={styles.buttonLoadingRow}>
+                      <ActivityIndicator color="#FFFFFF" size="small" />
+                      <Text style={styles.exportJsonButtonText}>
+                        Saving {SCANNED_CODES_FILENAME}...
+                      </Text>
+                    </View>
+                  ) : (
+                    <Text style={styles.exportJsonButtonText}>
+                      Export &amp; Save {SCANNED_CODES_FILENAME} to Phone
+                    </Text>
+                  )}
+                </TouchableOpacity>
+
+                {exportJsonSuccess && (
+                  <View style={styles.exportSuccessBanner}>
+                    <Text style={styles.syncSuccessText}>
+                      {exportJsonSuccess}
+                    </Text>
+                  </View>
+                )}
+
+                {exportJsonError && (
+                  <View style={styles.exportErrorBanner}>
+                    <Text style={styles.errorText}>{exportJsonError}</Text>
+                  </View>
                 )}
               </View>
-            </View>
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -3191,6 +3292,7 @@ const styles = StyleSheet.create({
     padding: 20,
     width: '100%',
     maxWidth: 420,
+    maxHeight: '88%',
     borderWidth: 1,
     borderColor: '#334155',
     shadowColor: '#000',
@@ -3199,6 +3301,12 @@ const styles = StyleSheet.create({
     shadowRadius: 12,
     elevation: 8,
     gap: 16,
+  },
+  settingsSectionsScroll: {
+    flexGrow: 0,
+  },
+  settingsSectionsScrollContent: {
+    gap: 14,
   },
   settingsModalHeader: {
     flexDirection: 'row',
@@ -3298,5 +3406,35 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '700',
+  },
+  exportJsonButton: {
+    backgroundColor: '#0284C7',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  exportJsonButtonText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  exportSuccessBanner: {
+    backgroundColor: 'rgba(22, 163, 74, 0.16)',
+    borderWidth: 1,
+    borderColor: '#22C55E',
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  exportErrorBanner: {
+    backgroundColor: 'rgba(239, 68, 68, 0.16)',
+    borderWidth: 1,
+    borderColor: '#EF4444',
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
   },
 });
